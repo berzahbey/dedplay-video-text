@@ -10,6 +10,8 @@ services:
       - WHISPER_LANG=tr
       - OMP_NUM_THREADS=12
     volumes:
-      - /media/ZimaOS-HD/AppData/metube-youtubedl/downloads:/data/input:ro
+      - /media/ZimaOS-HD/AppData/metube-youtubedl/downloads:/data/metube:ro
+      - /DATA/AppData/video-transcribe/manual-input:/data/manual
       - /DATA/AppData/video-transcribe/output:/data/output
       - /DATA/AppData/video-transcribe/models:/models
+      - /DATA/AppData/video-transcribe/transcribe.py:/app/transcribe.py
