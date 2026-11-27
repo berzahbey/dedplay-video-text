@@ -3,6 +3,8 @@ services:
     build: .
     container_name: video-transcribe
     restart: unless-stopped
+    ports:
+      - "8049:8049"
     environment:
       - WHISPER_MODEL=medium
       - WHISPER_LANG=tr
