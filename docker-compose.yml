@@ -1,28 +1,26 @@
-name: video-transcribe
 services:
   video-transcribe:
-    build: .
     container_name: video-transcribe
-    restart: unless-stopped
-    ports:
-      - "8049:8049"
     environment:
       - WHISPER_MODEL=medium
       - WHISPER_LANG=tr
       - OMP_NUM_THREADS=12
+    image: berzahbey/dedplay-video-text:latest
+    network_mode: bridge
+    ports:
+      - 8049:8049
+    restart: unless-stopped
     volumes:
       - /media/ZimaOS-HD/AppData/metube-youtubedl/downloads:/data/metube:ro
       - /DATA/AppData/video-transcribe/manual-input:/data/manual
       - /DATA/AppData/video-transcribe/output:/data/output
       - /DATA/AppData/video-transcribe/models:/models
-      - /DATA/AppData/video-transcribe/transcribe.py:/app/transcribe.py
-    x-casaos:
-      architectures:
-        - amd64
-      main: video-transcribe
-      title:
-        en_us: Dedplay Video-Text
-      icon: https://raw.githubusercontent.com/berzahbey/dedplay-video-text/main/icon.png
-      port_map: "8049"
-      scheme: http
-      index: /
+x-casaos:
+  hostname: 192.168.1.2
+  icon: https://raw.githubusercontent.com/berzahbey/dedplay-video-text/main/icon.png
+  index: /
+  main: video-transcribe
+  port_map: "8049"
+  scheme: http
+  title:
+    custom: Dedplay Video-Text

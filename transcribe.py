@@ -60,8 +60,18 @@ def load_processed() -> set:
     return set(line.strip() for line in STATE_FILE.read_text(encoding="utf-8").splitlines() if line.strip())
 
 def mark_processed(key: str):
-    with STATE_FILE.open("a", encoding="utf-8") as f:
-        f.write(key + "\n")
+    processed = load_processed()
+    if key not in processed:
+        with STATE_FILE.open("a", encoding="utf-8") as f:
+            f.write(key + "\n")
+
+def output_exists(filepath: Path, out_rel_path: Path) -> bool:
+    target_dir = OUTPUT_DIR / out_rel_path.parent
+    out_txt = target_dir / f"{filepath.stem}.txt"
+    out_srt = target_dir / f"{filepath.stem}.srt"
+    txt_ok = out_txt.is_file() and out_txt.stat().st_size > 0
+    srt_ok = out_srt.is_file() and out_srt.stat().st_size > 0
+    return txt_ok and srt_ok
 
 def is_file_ready(filepath: Path) -> bool:
     if any(filepath.parent.glob(f"{filepath.name}*.part")) or any(filepath.parent.glob(f"{filepath.name}*.ytdl")):
@@ -103,10 +113,14 @@ def collect_pending():
             if item.is_file() and item.suffix.lower() in VIDEO_EXTS and not item.name.startswith("."):
                 rel_path = item.relative_to(base_dir)
                 state_key = f"{source_name}:{rel_path.as_posix()}"
-                if state_key not in processed:
-                    out_rel_path = out_prefix / rel_path
-                    display_name = f"[{source_name}] {rel_path.as_posix()}"
-                    items.append((item, state_key, out_rel_path, display_name))
+                out_rel_path = out_prefix / rel_path
+                if state_key in processed:
+                    continue
+                if output_exists(item, out_rel_path):
+                    mark_processed(state_key)
+                    continue
+                display_name = f"[{source_name}] {rel_path.as_posix()}"
+                items.append((item, state_key, out_rel_path, display_name))
     return items
 
 def worker_loop():
@@ -132,12 +146,20 @@ def worker_loop():
                 state["progress"] = 0
 
         for filepath, state_key, out_rel_path, display_name in pending:
+            if output_exists(filepath, out_rel_path):
+                mark_processed(state_key)
+                continue
             if not is_file_ready(filepath):
                 continue
             process_file(model, filepath, state_key, out_rel_path, display_name)
         time.sleep(4)
 
 def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, display_name: str):
+    if output_exists(filepath, out_rel_path):
+        mark_processed(state_key)
+        print(f"[ATLANDI] Zaten mevcut: {display_name}")
+        return
+
     print(f"[İŞLENİYOR] {display_name}")
     start_time = time.time()
     wav_path = TEMP_DIR / f"{filepath.stem}_{os.getpid()}.wav"
