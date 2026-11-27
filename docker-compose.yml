@@ -16,7 +16,6 @@ services:
       - /DATA/AppData/video-transcribe/output:/data/output
       - /DATA/AppData/video-transcribe/models:/models
       - /DATA/AppData/video-transcribe/transcribe.py:/app/transcribe.py
-      - /DATA/AppData/video-transcribe/icon.png:/app/icon.png:ro
     x-casaos:
       architectures:
         - amd64
