@@ -1,20 +1,76 @@
 services:
   video-transcribe:
     container_name: video-transcribe
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # image: berzahbey/dedplay-video-text:latest  # Uncomment after pushing to Docker Hub
     environment:
+      # Whisper settings
       - WHISPER_MODEL=medium
       - WHISPER_LANG=tr
+      - WHISPER_COMPUTE_TYPE=int8
+      - WHISPER_DEVICE=cpu
       - OMP_NUM_THREADS=12
-    image: berzahbey/dedplay-video-text:latest
+      - BEAM_SIZE=3
+      - VAD_MIN_SILENCE_MS=500
+
+      # Directory settings (adjust for your host)
+      - METUBE_DIR=/data/metube
+      - MANUAL_DIR=/data/manual
+      - UPLOAD_DIR=/data/manual/uploads
+      - OUTPUT_DIR=/data/output
+      - MODELS_DIR=/models
+      - STATE_FILE=/models/processed_files.txt
+      - TEMP_DIR=/tmp/transcribe_work
+
+      # Output formats (comma-separated)
+      - OUTPUT_FORMATS=txt,srt,epub
+
+      # EPUB settings
+      - EPUB_TITLE_TEMPLATE={filename}
+      - EPUB_AUTHOR=Video Transcribe
+      - EPUB_LANGUAGE=tr
+      - EPUB_ADD_TIMESTAMPS=true
+      - EPUB_CHAPTER_PER_SEGMENT=true
+
+      # Flask settings
+      - FLASK_HOST=0.0.0.0
+      - FLASK_PORT=8049
+      - MAX_CONTENT_LENGTH=21474836480  # 20GB
+
+      # Processing settings
+      - SCAN_INTERVAL=4
+      - FILE_READY_WAIT=2
+
+      # Logging
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=%(asctime)s | %(levelname)-8s | %(name)s | %(message)s
+
     network_mode: bridge
     ports:
-      - 8049:8049
+      - "8049:8049"
     restart: unless-stopped
     volumes:
+      # MeTube downloads (read-only)
       - /media/ZimaOS-HD/AppData/metube-youtubedl/downloads:/data/metube:ro
+      # Manual uploads
       - /DATA/AppData/video-transcribe/manual-input:/data/manual
+      # Output files
       - /DATA/AppData/video-transcribe/output:/data/output
+      # Whisper models cache
       - /DATA/AppData/video-transcribe/models:/models
+    # Resource limits (adjust based on your hardware)
+    deploy:
+      resources:
+        limits:
+          cpus: '12'
+          memory: 8G
+        reservations:
+          cpus: '4'
+          memory: 2G
+
+# CasaOS integration
 x-casaos:
   hostname: 192.168.1.2
   icon: https://raw.githubusercontent.com/berzahbey/dedplay-video-text/main/icon.png
@@ -24,3 +80,10 @@ x-casaos:
   scheme: http
   title:
     custom: Dedplay Video-Text
+  category: multimedia
+  description:
+    en: Video to text transcription using faster-whisper with TXT, SRT, EPUB output
+    zh: 使用 faster-whisper 将视频转录为文本，支持 TXT、SRT、EPUB 输出
+  supported_arch:
+    - amd64
+    - arm64
