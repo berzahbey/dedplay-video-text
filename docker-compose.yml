@@ -1,0 +1,13 @@
+services:
+  video-transcribe:
+    build: .
+    container_name: video-transcribe
+    restart: unless-stopped
+    environment:
+      - WHISPER_MODEL=medium
+      - WHISPER_LANG=tr
+      - OMP_NUM_THREADS=12
+    volumes:
+      - /media/ZimaOS-HD/AppData/metube-youtubedl/downloads:/data/input:ro
+      - /DATA/AppData/video-transcribe/output:/data/output
+      - /DATA/AppData/video-transcribe/models:/models
