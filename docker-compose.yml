@@ -1,3 +1,4 @@
+name: video-transcribe
 services:
   video-transcribe:
     build: .
@@ -15,3 +16,14 @@ services:
       - /DATA/AppData/video-transcribe/output:/data/output
       - /DATA/AppData/video-transcribe/models:/models
       - /DATA/AppData/video-transcribe/transcribe.py:/app/transcribe.py
+      - /DATA/AppData/video-transcribe/icon.png:/app/icon.png:ro
+    x-casaos:
+      architectures:
+        - amd64
+      main: video-transcribe
+      title:
+        en_us: Dedplay Video-Text
+      icon: https://raw.githubusercontent.com/berzahbey/dedplay-video-text/main/icon.png
+      port_map: "8049"
+      scheme: http
+      index: /
