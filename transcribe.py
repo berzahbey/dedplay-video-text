@@ -1063,7 +1063,7 @@ def api_status():
     data["outputs"] = list_outputs()
     data["server_time"] = time.time()
     hour = time.time() - 3600
-    data["restarts_last_hour"] = max(0, sum(1 for b in _load_json(BOOTS_FILE, []) if b.get("at", 0) > hour) - 1)
+    data["restarts_last_hour"] = unexpected_restarts()
     return jsonify(data)
 
 
@@ -1419,13 +1419,21 @@ def record_boot():
     last = _load_json(PULSE_FILE, None)
     boots = _load_json(BOOTS_FILE, [])
     entry = {"at": BOOT_TIME}
-    if last and last.get("at"):
+    if last and last.get("graceful"):
+        entry["graceful"] = True
+    elif last and last.get("at"):
         entry["previous_run"] = {k: last.get(k) for k in ("at", "status", "file", "progress", "container_mb",
                                                          "peak_container_mb", "limit_mb", "server_free_mb", "oom_kills")}
         entry["previous_run"]["lived_sec"] = round(last["at"] - (last.get("boot") or last["at"]))
         logger.warning(f"[YENİDEN BAŞLADI] Önceki çalışma son durumu: {entry['previous_run']}")
     boots = (boots + [entry])[-30:]
     _save_json(BOOTS_FILE, boots)
+
+
+def unexpected_restarts(window=3600):
+    """Son 1 saatte, önceki çalışma normal kapatılmadan (çökme/öldürülme) gerçekleşen açılış sayısı."""
+    since = time.time() - window
+    return sum(1 for b in _load_json(BOOTS_FILE, []) if b.get("at", 0) > since and b.get("previous_run"))
 
 
 def _fmt_t(ts):
@@ -1443,7 +1451,7 @@ def api_diag():
             disk[name + "_free_gb"] = round(st.f_bavail * st.f_frsize / 1e9, 1)
         except OSError:
             pass
-    return jsonify({"uptime_sec": round(time.time() - BOOT_TIME), "restarts_last_hour": sum(1 for b in boots if b["at"] > hour) - 1,
+    return jsonify({"uptime_sec": round(time.time() - BOOT_TIME), "restarts_last_hour": unexpected_restarts(),
                     "memory": mem_info(), "disk": disk, "boots": boots[-10:]})
 
 
@@ -1460,6 +1468,9 @@ def diag_page():
            f"Disk boş (GB): {d['disk']}", "", "SON AÇILIŞLAR (önceki çalışma kapanmadan hemen önceki durum):"]
     for b in reversed(d["boots"]):
         pr = b.get("previous_run")
+        if b.get("graceful"):
+            out.append(f"  {_fmt_t(b['at'])}  açıldı (önceki çalışma normal kapatıldı: güncelleme/yeniden başlatma)")
+            continue
         if not pr:
             out.append(f"  {_fmt_t(b['at'])}  açıldı (önceki kayıt yok)")
             continue
@@ -1476,7 +1487,23 @@ def diag_page():
     return Response("\n".join(out), mimetype="text/plain; charset=utf-8")
 
 
+def _graceful_exit(signum, frame):
+    """ZimaOS güncelleme/yeniden başlatmada SIGTERM gönderir: bu bir çökme değildir.
+    Yarım kalan dosya sonraki açılışta baştan işlenir ama çökme sayılmaz."""
+    logger.info("[DURDURULUYOR] Kapatma sinyali alındı (güncelleme/yeniden başlatma) — çökme sayılmayacak")
+    _save_json(INPROGRESS_FILE, {})
+    _save_json(PULSE_FILE, {"graceful": True, "at": time.time()})
+    os._exit(0)
+
+
 if __name__ == "__main__":
+    import signal
+    signal.signal(signal.SIGTERM, _graceful_exit)
+    signal.signal(signal.SIGINT, _graceful_exit)
+    # Her 3 sn'lik /api/status yoklaması günlüğü doldurmasın; yalnızca uyarı ve hatalar yazılsın
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
     record_boot()
     threading.Thread(target=pulse_loop, daemon=True).start()
     t = threading.Thread(target=worker_loop, daemon=True)
