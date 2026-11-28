@@ -1,4 +1,5 @@
 """EPUB generation module for video transcripts."""
+import html
 import logging
 from pathlib import Path
 from datetime import datetime
@@ -118,7 +119,7 @@ class EPUBGenerator:
         start_time = segments_data[0][1]
         end_time = segments_data[-1][2]
 
-        title = f"Bölüm {chapter_num}: {self._format_timestamp(start_time)} - {self._format_timestamp(end_time)}"
+        title = html.escape(f"Bölüm {chapter_num}: {self._format_timestamp(start_time)} - {self._format_timestamp(end_time)}")
         filename = f"chapter_{chapter_num}.xhtml"
 
         content_parts = [f"<h1>{title}</h1>"]
@@ -126,9 +127,9 @@ class EPUBGenerator:
         for seg_idx, start, end, text in segments_data:
             if self.config.epub_add_timestamps:
                 timestamp = f'<span class="timestamp">[{self._format_timestamp(start)}]</span> '
-                content_parts.append(f'<p>{timestamp}{text}</p>')
+                content_parts.append(f'<p>{timestamp}{html.escape(text)}</p>')
             else:
-                content_parts.append(f'<p>{text}</p>')
+                content_parts.append(f'<p>{html.escape(text)}</p>')
 
         content = "\n".join(content_parts)
 
@@ -151,7 +152,7 @@ class EPUBGenerator:
 
     def _create_single_chapter(self, book: epub.EpubBook, segments: list, base_name: str) -> EpubHtml:
         """Create a single chapter with all segments."""
-        title = base_name
+        title = html.escape(base_name)
         filename = "chapter_1.xhtml"
 
         content_parts = [f"<h1>{title}</h1>"]
@@ -162,9 +163,9 @@ class EPUBGenerator:
                 continue
             if self.config.epub_add_timestamps:
                 timestamp = f'<span class="timestamp">[{self._format_timestamp(seg.start)}]</span> '
-                content_parts.append(f'<p>{timestamp}{text}</p>')
+                content_parts.append(f'<p>{timestamp}{html.escape(text)}</p>')
             else:
-                content_parts.append(f'<p>{text}</p>')
+                content_parts.append(f'<p>{html.escape(text)}</p>')
 
         content = "\n".join(content_parts)
 
