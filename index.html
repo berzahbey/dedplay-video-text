@@ -116,12 +116,24 @@ header { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; fle
 .qitem.fail { border-color: rgba(248,113,113,.3); }
 .qitem.fail small { color: #fca5a5; display: block; white-space: normal; }
 .qtoggle { margin-left: auto; }
+.cb { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; flex: none; margin: 0; }
+.x { border: 0; background: none; color: var(--dim); cursor: pointer; padding: 4px; border-radius: 6px; display: grid; place-items: center; flex: none; }
+.x:hover { color: #fca5a5; background: rgba(248,113,113,.12); }
+.x svg { width: 15px; height: 15px; }
+.bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 8px; border-radius: 12px;
+  background: rgba(110,168,255,.1); border: 1px solid rgba(110,168,255,.3); font-size: .86rem; }
+.bulk .grow { flex: 1; }
+.btn.red { background: rgba(248,113,113,.15); border-color: rgba(248,113,113,.4); color: #fecaca; }
+.btn.red:hover { background: rgba(248,113,113,.25); }
+.linkbtn { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; font-size: inherit; }
+.now-head { display: flex; align-items: flex-start; gap: 10px; }
+.now-head .now-title { flex: 1; min-width: 0; }
 .qsum { color: var(--muted); font-size: .82rem; }
 .src { font-size: .7rem; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,.07); color: var(--muted); flex: none; }
 
 /* Library (list) */
 .lib { background: var(--card); border: 1px solid var(--card-b); border-radius: 14px; }
-.item { display: grid; grid-template-columns: minmax(0,1fr) 196px 72px 100px 112px; align-items: center; gap: 14px;
+.item { display: grid; grid-template-columns: 22px minmax(0,1fr) 196px 72px 100px 112px; align-items: center; gap: 14px;
   padding: 10px 14px; border-top: 1px solid var(--card-b); transition: background .15s; }
 .item:first-child { border-top: 0; border-radius: 14px 14px 0 0; }
 .item:last-child { border-radius: 0 0 14px 14px; }
@@ -133,13 +145,15 @@ header { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; fle
 .item .fmts { display: flex; gap: 4px; }
 .item .num { color: var(--muted); font-size: .8rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .item .actions { display: flex; gap: 4px; justify-content: flex-end; }
-.lib-head { display: grid; grid-template-columns: minmax(0,1fr) 196px 72px 100px 112px; gap: 14px; padding: 0 14px 6px;
+.lib-head { display: grid; grid-template-columns: 22px minmax(0,1fr) 196px 72px 100px 112px; gap: 14px; padding: 0 14px 6px;
   color: var(--dim); font-size: .7rem; text-transform: uppercase; letter-spacing: .07em; }
-.lib-head span:nth-child(3), .lib-head span:nth-child(4) { text-align: right; }
+.lib-head span:nth-child(4), .lib-head span:nth-child(5) { text-align: right; }
+.lib-head { align-items: center; }
 
 @media (max-width: 760px) {
   .lib-head { display: none; }
-  .item { grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "t a" "f f"; row-gap: 6px; }
+  .item { grid-template-columns: 22px minmax(0,1fr) auto; grid-template-areas: "c t a" ". f f"; row-gap: 6px; }
+  .item .cb { grid-area: c; }
   .item .tcell { grid-area: t; } .item .actions { grid-area: a; }
   .item .fmts { grid-area: f; } .item .num { display: none; }
   .item .title { white-space: normal; }
@@ -211,7 +225,8 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
     <section class="card" id="nowCard">
       <p class="label">Şu an</p>
       <div id="nowBusy" class="hidden">
-        <p class="now-title" id="nowTitle">-</p>
+        <div class="now-head"><p class="now-title" id="nowTitle">-</p>
+          <button class="btn red" id="cancelBtn" title="Bu dosyayı işlemeyi durdur ve kaldır">İptal et</button></div>
         <div class="now-sub" id="nowPhase"></div>
         <div class="bar" id="nowBar"><i></i></div>
         <div class="stats">
@@ -240,14 +255,24 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
   </div>
 
   <div id="failedWrap" class="hidden">
-    <div class="sec-head"><h2>Başarısız</h2><span class="count" id="fcount">0</span></div>
+    <div class="sec-head"><h2>Başarısız</h2><span class="count" id="fcount">0</span>
+      <button class="btn qtoggle" id="failClear">Tümünü kaldır</button></div>
     <div class="list" id="failed"></div>
   </div>
 
   <div id="queueWrap" class="hidden">
     <div class="sec-head"><h2>Sırada</h2><span class="count" id="qcount">0</span><span class="qsum" id="qsum"></span>
+      <span class="qsum" id="skipInfo"></span>
       <button class="btn qtoggle" id="qToggle">Göster</button></div>
-    <div class="list hidden" id="queue"></div>
+    <div id="qBody" class="hidden">
+      <div class="bulk">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" class="cb" id="qAll"> Tümünü seç</label>
+        <span class="grow qsum" id="qSel"></span>
+        <button class="btn red" id="qRemoveSel" disabled>Seçilenleri kaldır</button>
+        <button class="btn" id="qRemoveAll">Sıranın tümünü kaldır</button>
+      </div>
+      <div class="list" id="queue"></div>
+    </div>
   </div>
 
   <div class="sec-head">
@@ -264,7 +289,10 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
     </div>
   </div>
   <div class="folder-chips" id="folders"></div>
-  <div class="lib-head" id="libHead"><span>Dosya</span><span>Formatlar</span><span>Boyut</span><span>Tarih</span><span class="acts"></span></div>
+  <div class="bulk hidden" id="libBulk"><span class="grow" id="libSel"></span>
+    <button class="btn" id="libSelNone">Seçimi temizle</button>
+    <button class="btn red" id="libDelSel">Seçilenleri sil</button></div>
+  <div class="lib-head" id="libHead"><input type="checkbox" class="cb" id="libAll" title="Görünenlerin tümünü seç"><span>Dosya</span><span>Formatlar</span><span>Boyut</span><span>Tarih</span><span class="acts"></span></div>
   <div class="lib" id="lib"></div>
 </div>
 
@@ -365,7 +393,7 @@ async function uploadFiles(files) {
 
 /* ---------- Status ---------- */
 let queueOpen = false; try { queueOpen = localStorage.getItem('queueOpen') === '1'; } catch (_) {}
-let libLimit = 50;
+let libLimit = 50, lastShown = [];
 const ALL = ':tumu:'; let S = null, lastFetch = 0, folder = ALL, query = '';
 function renderNow() {
   if (!S) return;
@@ -378,6 +406,7 @@ function renderNow() {
   $('#hstate').textContent = err ? 'Hata' : busy ? 'İşleniyor' : st.includes('beklemede') ? 'Hazır' : S.status.replace(/\.+$/, '');
   if (!busy) { $('#idleText').textContent = err ? S.status : (st.includes('beklemede') ? 'Beklemede' : S.status); return; }
   $('#nowTitle').textContent = S.current_file.replace(/^\[[^\]]+\]\s*/, '');
+  $('#cancelBtn').classList.toggle('hidden', !S.current_key);
   $('#nowPhase').textContent = S.status;
   const elapsed = S.started_at ? (Date.now()/1000 - S.started_at + S.clock_skew) : S.elapsed;
   const pct = S.progress || 0;
@@ -389,29 +418,53 @@ function renderNow() {
   $('#sEta').textContent = pct >= 3 && pct < 100 ? fmtTime(elapsed * (100 - pct) / pct) : '–';
 }
 
+const XICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const qSelected = new Set(), libSelected = new Set();
+let qKey = '';
+function splitName(x) { const m = x.match(/^\[([^\]]+)\]\s*(.*)$/); return m ? [m[1], m[2]] : ['', x]; }
 function renderLists() {
   const q = S.queue || [];
-  const current = S.current_file;
-  const waiting = q.filter(x => x !== current);
-  $('#queueWrap').classList.toggle('hidden', !waiting.length);
+  const waiting = q.filter(x => x.key !== S.current_key);
+  const keys = new Set(waiting.map(x => x.key));
+  for (const k of [...qSelected]) if (!keys.has(k)) qSelected.delete(k);
+  $('#queueWrap').classList.toggle('hidden', !waiting.length && !S.skipped_count);
   $('#qcount').textContent = waiting.length;
   const bySrc = {};
-  waiting.forEach(x => { const m = x.match(/^\[([^\]]+)\]/); const k = m ? m[1] : '?'; bySrc[k] = (bySrc[k] || 0) + 1; });
+  waiting.forEach(x => { const k = splitName(x.name)[0] || '?'; bySrc[k] = (bySrc[k] || 0) + 1; });
   $('#qsum').textContent = Object.entries(bySrc).map(([k, v]) => `${k}: ${v}`).join(' · ');
-  $('#queue').classList.toggle('hidden', !queueOpen);
+  $('#skipInfo').innerHTML = S.skipped_count ? `· ${S.skipped_count} atlandı <button class="linkbtn" id="skipRestore">geri al</button>` : '';
+  $('#qBody').classList.toggle('hidden', !queueOpen || !waiting.length);
+  $('#qToggle').classList.toggle('hidden', !waiting.length);
   $('#qToggle').textContent = queueOpen ? 'Gizle' : 'Göster';
-  if (!queueOpen) { $('#queue').innerHTML = ''; return renderFailed(); }
-  $('#queue').innerHTML = waiting.map((x, i) => {
-    const m = x.match(/^\[([^\]]+)\]\s*(.*)$/) || [0, '', x];
-    return `<div class="qitem"><span class="n">${i + 1}</span><span class="t" title="${esc(m[2])}">${esc(m[2])}</span><span class="src">${esc(m[1])}</span></div>`;
-  }).join('');
+  $('#qSel').textContent = qSelected.size ? `${qSelected.size} seçili` : '';
+  $('#qRemoveSel').disabled = !qSelected.size;
+  $('#qAll').checked = waiting.length > 0 && qSelected.size === waiting.length;
   renderFailed();
+  if (!queueOpen) { if (qKey) { $('#queue').innerHTML = ''; qKey = ''; } return; }
+  const key = JSON.stringify([waiting.map(x => x.key), [...qSelected]]);
+  if (key === qKey) return;
+  qKey = key;
+  $('#queue').innerHTML = waiting.map((x, i) => {
+    const [src, name] = splitName(x.name);
+    return `<div class="qitem" data-key="${esc(x.key)}"><input type="checkbox" class="cb" ${qSelected.has(x.key) ? 'checked' : ''}>
+      <span class="n">${i + 1}</span><span class="t" title="${esc(name)}">${esc(name)}</span><span class="src">${esc(src)}</span>
+      <button class="x" data-remove title="İşlemeden kaldır">${XICON}</button></div>`;
+  }).join('');
 }
 function renderFailed() {
   const f = S.failed || [];
   $('#failedWrap').classList.toggle('hidden', !f.length);
   $('#fcount').textContent = f.length;
-  $('#failed').innerHTML = f.map(x => `<div class="qitem fail"><span class="t">${esc(x.name)}<small>${x.count} deneme · ${esc(x.error)}</small></span></div>`).join('');
+  $('#failed').innerHTML = f.map(x => `<div class="qitem fail" data-key="${esc(x.key)}"><span class="t">${esc(x.name)}<small>${x.count} deneme · ${esc(x.error)}</small></span>
+    <button class="x" data-remove title="Kaldır">${XICON}</button></div>`).join('');
+}
+
+async function removeFromQueue(keys, confirmText) {
+  if (!keys.length) return;
+  if (confirmText && !confirm(confirmText)) return;
+  const r = await api('/api/queue/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys }) });
+  toast(r.message || (r.ok ? 'Kaldırıldı' : 'Hata'), r.ok ? 'ok' : 'err');
+  keys.forEach(k => qSelected.delete(k)); qKey = ''; refresh();
 }
 
 const ICON = {
@@ -426,8 +479,13 @@ function renderLibrary() {
   const folders = [...new Set(outs.map(o => o.folder))].sort((a, b) => a.localeCompare(b, 'tr'));
   if (folder !== ALL && !folders.includes(folder)) folder = ALL;
   const ql = query.toLocaleLowerCase('tr');
-  const shown = outs.filter(o => (folder === ALL || o.folder === folder) && (!ql || o.name.toLocaleLowerCase('tr').includes(ql)));
-  const key = JSON.stringify([shown.map(o => [o.name, o.size, o.mtime, o.has_srt, o.has_epub, o.has_pdf]), folders, folder]);
+  const shown = lastShown = outs.filter(o => (folder === ALL || o.folder === folder) && (!ql || o.name.toLocaleLowerCase('tr').includes(ql)));
+  const names = new Set(outs.map(o => o.name));
+  for (const n of [...libSelected]) if (!names.has(n)) libSelected.delete(n);
+  $('#libBulk').classList.toggle('hidden', !libSelected.size);
+  $('#libSel').textContent = `${libSelected.size} dosya seçili`;
+  $('#libAll').checked = shown.length > 0 && shown.every(o => libSelected.has(o.name));
+  const key = JSON.stringify([shown.map(o => [o.name, o.size, o.mtime, o.has_srt, o.has_epub, o.has_pdf]), folders, folder, [...libSelected]]);
   $('#lcount').textContent = outs.length;
   if (key === libKey) return;  // açık menüleri bozmamak için yalnızca değişince çiz
   libKey = key;
@@ -442,6 +500,7 @@ function renderLibrary() {
   $('#libHead').classList.toggle('hidden', !shown.length);
   const rows = shown.slice(0, libLimit).map(o => `
     <div class="item" data-name="${esc(o.name)}" data-title="${esc(o.title)}">
+      <input type="checkbox" class="cb" data-sel ${libSelected.has(o.name) ? 'checked' : ''}>
       <div class="tcell" style="min-width:0">
         <div class="title" data-act="read" title="${esc(o.title)}">${esc(o.title)}</div>
         ${o.folder && folders.length > 1 ? `<div class="sub">${esc(o.folder)}</div>` : ''}
@@ -464,7 +523,8 @@ function renderLibrary() {
             ${o.has_pdf ? `<a href="${fileUrl(o.pdf)}" download>${ICON.dl}PDF indir</a>` : ''}
             ${o.has_epub ? `<a href="${fileUrl(o.epub)}" download>${ICON.dl}EPUB indir</a>` : ''}
             ${o.has_srt ? `<a href="${fileUrl(o.srt)}" download>${ICON.dl}SRT altyazı indir</a>` : ''}
-            <hr><button class="danger" data-act="reprocess">↻ Baştan tekrar işle</button>
+            <hr><button data-act="reprocess">↻ Baştan tekrar işle</button>
+            <button class="danger" data-act="delete">✕ Sil</button>
           </div>
         </div>
       </div>
@@ -493,6 +553,8 @@ document.addEventListener('click', e => { if (!e.target.closest('.menu')) docume
 
 $('#lib').addEventListener('click', async e => {
   if (e.target.closest('#moreBtn')) { libLimit += 100; libKey = ''; renderLibrary(); return; }
+  const cb = e.target.closest('[data-sel]');
+  if (cb) { const n = cb.closest('.item').dataset.name; cb.checked ? libSelected.add(n) : libSelected.delete(n); libKey = ''; renderLibrary(); return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const card = b.closest('.item'); const name = card.dataset.name; const title = card.dataset.title;
   const act = b.dataset.act;
@@ -503,6 +565,10 @@ $('#lib').addEventListener('click', async e => {
   if (act === 'fix') {
     b.disabled = true; const r = await api('/api/fix/' + enc(name), { method: 'POST' }); b.disabled = false;
     toast(r.message || (r.ok ? 'Tamam' : 'Hata'), r.ok ? 'ok' : 'err'); libKey = ''; refresh(); return;
+  }
+  if (act === 'delete') {
+    b.closest('.menu').classList.remove('open');
+    return deleteOutputs([name], `"${title}" silinsin mi? (TXT, PDF, EPUB, SRT birlikte silinir; video tekrar işlenmez.)`);
   }
   if (act === 'reprocess') {
     b.closest('.menu').classList.remove('open');
@@ -530,6 +596,45 @@ async function openReader(name, title) {
 $('#copyBtn').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(readerText); toast('Metin kopyalandı', 'ok'); }
   catch (_) { const r = document.createRange(); r.selectNodeContents($('#readerBody')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('Metni seçtim, kopyalayabilirsiniz'); }
+});
+
+/* ---------- Delete / remove ---------- */
+async function deleteOutputs(names, confirmText) {
+  if (!names.length || !confirm(confirmText)) return;
+  const r = await api('/api/outputs/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names }) });
+  toast(r.message || (r.ok ? 'Silindi' : 'Hata'), r.ok ? 'ok' : 'err');
+  names.forEach(n => libSelected.delete(n)); libKey = ''; refresh();
+}
+$('#libAll').addEventListener('change', e => {
+  lastShown.forEach(o => e.target.checked ? libSelected.add(o.name) : libSelected.delete(o.name)); libKey = ''; renderLibrary();
+});
+$('#libSelNone').addEventListener('click', () => { libSelected.clear(); libKey = ''; renderLibrary(); });
+$('#libDelSel').addEventListener('click', () => deleteOutputs([...libSelected], `${libSelected.size} dosya silinsin mi? (TXT, PDF, EPUB, SRT birlikte silinir; videolar tekrar işlenmez.)`));
+
+$('#queue').addEventListener('click', e => {
+  const item = e.target.closest('.qitem'); if (!item) return;
+  const k = item.dataset.key;
+  if (e.target.closest('[data-remove]')) return removeFromQueue([k]);
+  if (e.target.classList.contains('cb')) { e.target.checked ? qSelected.add(k) : qSelected.delete(k); renderLists(); }
+});
+$('#failed').addEventListener('click', e => { const b = e.target.closest('[data-remove]'); if (b) removeFromQueue([b.closest('.qitem').dataset.key]); });
+$('#failClear').addEventListener('click', () => removeFromQueue((S.failed || []).map(f => f.key), 'Başarısız dosyaların tümü kaldırılsın mı?'));
+$('#qAll').addEventListener('change', e => {
+  const waiting = (S.queue || []).filter(x => x.key !== S.current_key);
+  qSelected.clear(); if (e.target.checked) waiting.forEach(x => qSelected.add(x.key)); renderLists();
+});
+$('#qRemoveSel').addEventListener('click', () => removeFromQueue([...qSelected], `${qSelected.size} dosya işlenmeden kaldırılsın mı?\n(Yüklenen dosyalar silinir, MeTube dosyaları atlanır.)`));
+$('#qRemoveAll').addEventListener('click', () => {
+  const waiting = (S.queue || []).filter(x => x.key !== S.current_key).map(x => x.key);
+  removeFromQueue(waiting, `Sıradaki ${waiting.length} dosyanın tümü işlenmeden kaldırılsın mı?\n(Şu an işlenen devam eder. Yüklenen dosyalar silinir, MeTube dosyaları atlanır.)`);
+});
+$('#cancelBtn').addEventListener('click', () => S.current_key && removeFromQueue([S.current_key],
+  `"${$('#nowTitle').textContent}" işlemi durdurulsun ve kaldırılsın mı?`));
+document.addEventListener('click', async e => {
+  if (!e.target.closest('#skipRestore')) return;
+  if (!confirm('Atlanan dosyaların tümü tekrar sıraya alınsın mı?')) return;
+  const r = await api('/api/skipped/restore', { method: 'POST' });
+  toast(r.message || 'Tamam', r.ok ? 'ok' : 'err'); refresh();
 });
 
 /* ---------- Corrections ---------- */

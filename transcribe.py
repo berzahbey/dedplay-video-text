@@ -38,6 +38,12 @@ FILE_READY_WAIT = max(5, config.file_ready_wait)
 MAX_FAILURES = int(os.getenv("MAX_FAILURES", "3"))
 INITIAL_PROMPT = os.getenv("WHISPER_INITIAL_PROMPT", "").strip() or None
 CORRECTIONS_FILE = Path(os.getenv("CORRECTIONS_FILE", str(MODELS_DIR / "duzeltmeler.txt")))
+SKIPPED_FILE = Path(os.getenv("SKIPPED_FILE", str(MODELS_DIR / "skipped_files.txt")))
+# Whisper döngü (aynı cümleyi tekrar tekrar yazma) önleme ayarları
+CONDITION_ON_PREVIOUS = os.getenv("CONDITION_ON_PREVIOUS_TEXT", "false").lower() == "true"
+REPETITION_PENALTY = float(os.getenv("REPETITION_PENALTY", "1.0"))
+NO_REPEAT_NGRAM = int(os.getenv("NO_REPEAT_NGRAM_SIZE", "0"))
+HALLUCINATION_SILENCE = float(os.getenv("HALLUCINATION_SILENCE_THRESHOLD", "0") or 0)
 
 VIDEO_EXTS = config.video_extensions
 # yt-dlp birleştirme öncesi ara dosyalar: "Başlık.f137.mp4", "Başlık.f140.m4a", "Başlık.temp.mp4"
@@ -64,10 +70,13 @@ state = {
     "lang": LANGUAGE or "auto",
     "queue": [],
     "failed": [],
+    "current_key": None,
+    "skipped_count": 0,
 }
 # state_key -> {"count": int, "mtime": float, "error": str, "name": str}
 failures = {}
 epub_fallback_attempted = set()
+cancel_requests = set()
 
 
 def safe_filename(name: str) -> str:
@@ -115,6 +124,36 @@ def unmark_processed(keys):
             return
         kept = [k for k in existing if k not in keys]
         STATE_FILE.write_text(("\n".join(kept) + "\n") if kept else "", encoding="utf-8")
+
+
+skipped_lock = threading.Lock()
+
+
+def load_skipped() -> set:
+    with skipped_lock:
+        try:
+            return set(ln.strip() for ln in SKIPPED_FILE.read_text(encoding="utf-8").splitlines() if ln.strip())
+        except FileNotFoundError:
+            return set()
+
+
+def add_skipped(keys):
+    with skipped_lock:
+        try:
+            existing = set(ln.strip() for ln in SKIPPED_FILE.read_text(encoding="utf-8").splitlines() if ln.strip())
+        except FileNotFoundError:
+            existing = set()
+        existing |= set(keys)
+        SKIPPED_FILE.write_text("\n".join(sorted(existing)) + "\n", encoding="utf-8")
+
+
+def clear_skipped():
+    with skipped_lock:
+        SKIPPED_FILE.write_text("", encoding="utf-8")
+
+
+class Cancelled(Exception):
+    pass
 
 
 def output_exists(filepath: Path, out_rel_path: Path) -> bool:
@@ -236,6 +275,7 @@ def is_candidate(item: Path) -> bool:
 
 def collect_pending():
     processed = load_processed()
+    skipped = load_skipped()
     items = []
     for source_name, base_dir, out_prefix in iter_sources():
         if not base_dir.exists():
@@ -246,7 +286,7 @@ def collect_pending():
             rel_path = item.relative_to(base_dir)
             state_key = f"{source_name}:{rel_path.as_posix()}"
             out_rel_path = out_prefix / rel_path
-            if state_key in processed:
+            if state_key in processed or state_key in skipped:
                 continue
             if output_exists(item, out_rel_path):
                 mark_processed(state_key)
@@ -331,6 +371,7 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
         state["elapsed"] = 0
         state["duration"] = 0
         state["started_at"] = start_time
+        state["current_key"] = state_key
     try:
         extract_audio(filepath, wav_path)
         segments, info = model.transcribe(
@@ -340,6 +381,11 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
             vad_filter=True,
             vad_parameters=dict(min_silence_duration_ms=VAD_MIN_SILENCE_MS),
             initial_prompt=INITIAL_PROMPT,
+            condition_on_previous_text=CONDITION_ON_PREVIOUS,
+            repetition_penalty=REPETITION_PENALTY,
+            no_repeat_ngram_size=NO_REPEAT_NGRAM,
+            word_timestamps=HALLUCINATION_SILENCE > 0,
+            hallucination_silence_threshold=HALLUCINATION_SILENCE or None,
         )
         total_dur = round(info.duration, 1) if info.duration else 0
         with status_lock:
@@ -347,6 +393,8 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
             state["duration"] = total_dur
         segments_list = []
         for seg in segments:
+            if state_key in cancel_requests:
+                raise Cancelled()
             segments_list.append(seg)
             with status_lock:
                 state["status"] = "Metne dönüştürülüyor..."
@@ -372,6 +420,11 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
         with status_lock:
             state["status"] = msg
         return False
+    except Cancelled:
+        logger.info(f"[İPTAL] {display_name}")
+        with status_lock:
+            state["status"] = "İptal edildi"
+        return False
     except Exception as e:
         logger.error(f"[HATA] {display_name}: {e}")
         _record_failure(state_key, filepath, display_name, e)
@@ -379,6 +432,9 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
             state["status"] = f"Hata: {e}"
         return False
     finally:
+        cancel_requests.discard(state_key)
+        with status_lock:
+            state["current_key"] = None
         if wav_path.exists():
             try:
                 wav_path.unlink()
@@ -388,8 +444,8 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
 
 def _failed_list():
     return [
-        {"name": f["name"], "count": f["count"], "error": f["error"]}
-        for f in failures.values() if f["count"] >= MAX_FAILURES
+        {"key": k, "name": f["name"], "count": f["count"], "error": f["error"]}
+        for k, f in failures.items() if f["count"] >= MAX_FAILURES
     ]
 
 
@@ -411,8 +467,9 @@ def worker_loop():
             auto_generate_missing_docs()
             pending = collect_pending()
             with status_lock:
-                state["queue"] = [x[3] for x in pending]
+                state["queue"] = [{"key": x[1], "name": x[3]} for x in pending]
                 state["failed"] = _failed_list()
+                state["skipped_count"] = len(load_skipped())
                 if not pending:
                     state["status"] = "Beklemede (Yeni dosya bekleniyor)"
                     state["current_file"] = "-"
@@ -425,9 +482,12 @@ def worker_loop():
                     continue
                 if not is_file_ready(filepath):
                     continue
+                skipped_now = load_skipped()
+                if state_key in skipped_now or not filepath.exists():
+                    continue  # bu taramada arayüzden kaldırılmış
                 process_file(model, filepath, state_key, out_rel_path, display_name)
                 with status_lock:
-                    state["queue"] = [q for q in state["queue"] if q != display_name]
+                    state["queue"] = [q for q in state["queue"] if q["key"] != state_key]
                     state["failed"] = _failed_list()
         except Exception as e:
             logger.error(f"Worker loop error: {e}")
@@ -668,6 +728,112 @@ def api_fix_all():
         return jsonify({"success": False, "message": "Toplu düzeltme zaten çalışıyor."}), 409
     threading.Thread(target=_fix_all_worker, daemon=True).start()
     return jsonify({"success": True, "message": "Toplu düzeltme başladı (arka planda)."})
+
+
+def _source_path_for_key(key: str):
+    source, _, rel = key.partition(":")
+    base = {"metube": METUBE_DIR, "manual": MANUAL_DIR}.get(source)
+    if base is None or not rel:
+        return None, None
+    path = (base / rel).resolve()
+    if base.resolve() not in path.parents:
+        return None, None
+    return source, path
+
+
+@app.route("/api/queue/remove", methods=["POST"])
+def api_queue_remove():
+    """Sıradaki (veya şu an işlenen) dosyaları işlenmeden kaldırır.
+
+    manual (web'den yüklenen) dosyalar diskten silinir; MeTube klasörü salt okunur
+    bağlandığı için oradaki dosyalar 'atlananlar' listesine alınır.
+    """
+    data = request.get_json(silent=True) or {}
+    keys = data.get("keys")
+    if data.get("all"):
+        with status_lock:
+            keys = [q["key"] for q in state["queue"]]
+    if not isinstance(keys, list) or not keys:
+        return jsonify({"message": "Kaldırılacak dosya seçilmedi."}), 400
+    deleted, skipped = 0, []
+    for key in keys:
+        if not isinstance(key, str):
+            continue
+        source, path = _source_path_for_key(key)
+        if source is None:
+            continue
+        with status_lock:
+            if state["current_key"] == key:
+                cancel_requests.add(key)  # şu an işleniyorsa yarıda kes
+        failures.pop(key, None)
+        if source == "manual":
+            try:
+                path.unlink()
+                deleted += 1
+                continue
+            except FileNotFoundError:
+                continue
+            except OSError:
+                pass  # silinemezse atla listesine al
+        skipped.append(key)
+    if skipped:
+        add_skipped(skipped)
+    with status_lock:
+        removed = set(keys)
+        state["queue"] = [q for q in state["queue"] if q["key"] not in removed]
+        state["failed"] = [f for f in state["failed"] if f["key"] not in removed]
+        state["skipped_count"] = len(load_skipped())
+    parts = []
+    if deleted:
+        parts.append(f"{deleted} yüklenen dosya silindi")
+    if skipped:
+        parts.append(f"{len(skipped)} MeTube dosyası atlanacak")
+    logger.info(f"[KALDIRILDI] silinen={deleted} atlanan={len(skipped)}")
+    return jsonify({"success": True, "message": (", ".join(parts) or "Değişiklik yok") + "."})
+
+
+@app.route("/api/skipped/restore", methods=["POST"])
+def api_skipped_restore():
+    n = len(load_skipped())
+    clear_skipped()
+    cancel_requests.clear()
+    with status_lock:
+        state["skipped_count"] = 0
+    return jsonify({"success": True, "message": f"{n} atlanan dosya tekrar sıraya alınacak."})
+
+
+@app.route("/api/outputs/delete", methods=["POST"])
+def api_outputs_delete():
+    data = request.get_json(silent=True) or {}
+    names = data.get("names")
+    if not isinstance(names, list) or not names:
+        return jsonify({"message": "Silinecek dosya seçilmedi."}), 400
+    count = 0
+    for name in names:
+        txt_path = resolve_output_txt(name) if isinstance(name, str) else None
+        if txt_path is None:
+            continue
+        rel_txt = txt_path.relative_to(OUTPUT_DIR.resolve()).as_posix()
+        _, state_key = find_source_for_output(rel_txt)
+        if state_key:
+            mark_processed(state_key)  # kaynak video duruyorsa yeniden işlenmesin
+        removed = False
+        for fmt in ("txt", "srt", "epub", "pdf"):
+            p = txt_path.with_suffix(f".{fmt}")
+            if p.exists():
+                p.unlink()
+                removed = True
+        epub_fallback_attempted.discard(txt_path)
+        count += removed
+        # boş kalan alt klasörü temizle
+        parent = txt_path.parent
+        try:
+            if parent != OUTPUT_DIR.resolve() and not any(parent.iterdir()):
+                parent.rmdir()
+        except OSError:
+            pass
+    logger.info(f"[SİLİNDİ] {count} çıktı")
+    return jsonify({"success": True, "message": f"{count} dosya silindi."})
 
 
 @app.route("/api/health")

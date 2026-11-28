@@ -181,6 +181,17 @@ Eski dosyalar için kartlardaki **Düzelt** (tek dosya) veya **Tümünü düzelt
 
 İsteğe bağlı: `WHISPER_INITIAL_PROMPT` ortam değişkeniyle Whisper'a özel isim/terim ipucu verebilirsiniz.
 
+## 🗑️ Sıradan Kaldırma ve Silme
+
+- **Sıradaki dosyalar:** "Sırada" bölümünde **Göster**'e basın; tek tek (✕) ya da seçerek/toplu kaldırabilirsiniz. Şu an işlenen dosya için **İptal et** düğmesi var.
+  - Web'den yüklenen dosyalar diskten silinir.
+  - MeTube klasörü salt okunur bağlandığı için oradaki videolar silinmez, **atlananlar** listesine (`models/skipped_files.txt`) alınır ve bir daha işlenmez. "geri al" ile tekrar sıraya alınabilir.
+- **Hazır dosyalar:** kütüphanede satırları seçip **Seçilenleri sil** veya ⋯ menüsünden **Sil**. TXT/PDF/EPUB/SRT birlikte silinir, video tekrar işlenmez.
+
+## 🔂 Tekrar Döngülerini Azaltma
+
+Whisper bazen aynı cümleyi defalarca yazar. Varsayılan olarak `CONDITION_ON_PREVIOUS_TEXT=false` ile bunun ana sebebi kapatılır; ayrıca "bir şey bir şey bir şey" gibi öbek tekrarları ve A-B-A-B cümle döngüleri temizlenir. İleri ayarlar (isteğe bağlı): `REPETITION_PENALTY` (ör. `1.1`), `NO_REPEAT_NGRAM_SIZE` (ör. `0`), `HALLUCINATION_SILENCE_THRESHOLD` (ör. `2`, işlemi biraz yavaşlatır).
+
 ## 🔁 Güncelleme (ZimaOS arayüzü)
 
 `main` dalına yapılan her push, GitHub Actions ile `berzahbey/dedplay-video-text:latest` imajını derleyip Docker Hub'a gönderir. Sonra ZimaOS arayüzünden uygulamayı güncellemeniz yeterli.

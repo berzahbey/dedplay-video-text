@@ -119,10 +119,45 @@ class Corrections:
             pass
 
 
+def _wkey(w: str) -> str:
+    return _tr_lower(w).strip(".,;:!?…\"'“”‘’()[]-–—")
+
+
+def collapse_phrase_loops(text: str, max_n: int = 8) -> str:
+    """'bir şey bir şey bir şey' / 'ne diyorduk ne diyorduk' gibi Whisper döngülerini tek kopyaya indirir.
+
+    1-2 kelimelik öbekler en az 3 kez, 3+ kelimelik öbekler en az 2 kez art arda tekrar ederse kısaltılır
+    ("evet evet" gibi doğal ikilemeler korunur).
+    """
+    words = text.split()
+    if len(words) < 3:
+        return text
+    keys = [_wkey(w) for w in words]
+    out, i = [], 0
+    while i < len(words):
+        best_n, best_rep = 0, 1
+        for n in range(1, min(max_n, (len(words) - i) // 2) + 1):
+            if not any(keys[i:i + n]):
+                continue
+            rep = 1
+            while keys[i + rep * n:i + (rep + 1) * n] == keys[i:i + n]:
+                rep += 1
+            if rep >= (3 if n <= 2 else 2) and rep * n > best_rep * best_n:
+                best_n, best_rep = n, rep
+        if best_n:
+            out.extend(words[i + (best_rep - 1) * best_n:i + best_rep * best_n])  # son kopyayı (noktalamasıyla) tut
+            i += best_rep * best_n
+        else:
+            out.append(words[i])
+            i += 1
+    return " ".join(out)
+
+
 def clean_text(text: str, corrections: "Corrections | None" = None) -> str:
     text = (text or "").strip()
     if not text:
         return ""
+    text = collapse_phrase_loops(text)
     text = _WORD_REPEAT_RE.sub(r"\1", text)
     text = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", text)
     text = _MULTI_SPACE_RE.sub(" ", text)
@@ -134,16 +169,18 @@ def clean_text(text: str, corrections: "Corrections | None" = None) -> str:
 def clean_segments(segments, corrections: "Corrections | None" = None):
     """(start, end, text) üçlüleri döner; uydurma ve tekrar segmentleri atılır."""
     out = []
-    prev_norm = None
+    recent = []  # son kabul edilen 4 segmentin normal hali
     for seg in segments:
         text = clean_text(getattr(seg, "text", ""), corrections)
         if not text or is_hallucination(text):
             continue
         n = _norm(text)
-        if n == prev_norm:
+        if recent and n == recent[-1]:
             # Aynı cümle art arda tekrarlanıyorsa (Whisper döngüsü) birleştir
             out[-1] = (out[-1][0], seg.end, out[-1][2])
             continue
-        prev_norm = n
+        if len(n) >= 12 and n in recent:
+            continue  # A-B-A-B şeklindeki döngüler
+        recent = (recent + [n])[-4:]
         out.append((seg.start, seg.end, text))
     return out
