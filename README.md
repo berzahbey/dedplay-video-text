@@ -188,6 +188,14 @@ Eski dosyalar için kartlardaki **Düzelt** (tek dosya) veya **Tümünü düzelt
   - MeTube klasörü salt okunur bağlandığı için oradaki videolar silinmez, **atlananlar** listesine (`models/skipped_files.txt`) alınır ve bir daha işlenmez. "geri al" ile tekrar sıraya alınabilir.
 - **Hazır dosyalar:** kütüphanede satırları seçip **Seçilenleri sil** veya ⋯ menüsünden **Sil**. TXT/PDF/EPUB/SRT birlikte silinir, video tekrar işlenmez.
 
+## ↻ Eski Dosyaları Yeni Modelle Yenileme
+
+Model değiştirdikten sonra (ör. `medium` → `large-v3-turbo`) eski transkriptleri yenilemek için kütüphanede dosyaları seçip **Seçilenleri yeniden işle**'ye basın (tek dosya için ⋯ → **Yeni modelle yenile**).
+- Dosyalar sıranın **sonuna** eklenir; önce yeni videolar işlenir.
+- Eski TXT/PDF/EPUB/SRT, yenisi hazır olana kadar silinmez; bekleyenler kütüphanede **yenilenecek** etiketiyle görünür.
+- Vazgeçmek için "Sırada" listesinde ✕'ye basın — eski metin olduğu gibi kalır.
+- Hemen işlenmesini istediğiniz tek dosya için ⋯ → **Hemen tekrar işle (sıranın başına)**.
+
 ## 🔂 Tekrar Döngülerini Azaltma
 
 Whisper bazen aynı cümleyi defalarca yazar. Varsayılan olarak `CONDITION_ON_PREVIOUS_TEXT=false` ile bunun ana sebebi kapatılır; ayrıca "bir şey bir şey bir şey" gibi öbek tekrarları ve A-B-A-B cümle döngüleri temizlenir. İleri ayarlar (isteğe bağlı): `REPETITION_PENALTY` (ör. `1.1`), `NO_REPEAT_NGRAM_SIZE` (ör. `0`), `HALLUCINATION_SILENCE_THRESHOLD` (ör. `2`, işlemi biraz yavaşlatır).

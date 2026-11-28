@@ -141,6 +141,8 @@ header { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; fle
 .item:hover { background: rgba(255,255,255,.035); }
 .item .title { font-weight: 550; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .item .title:hover { color: var(--accent); }
+.tag-req { font-size: .66rem; font-weight: 600; padding: 1px 6px; border-radius: 6px; margin-left: 6px; vertical-align: 2px;
+  color: #93c5fd; background: rgba(110,168,255,.14); white-space: nowrap; }
 .item .sub { color: var(--dim); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item .fmts { display: flex; gap: 4px; }
 .item .num { color: var(--muted); font-size: .8rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -291,6 +293,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
   <div class="folder-chips" id="folders"></div>
   <div class="bulk hidden" id="libBulk"><span class="grow" id="libSel"></span>
     <button class="btn" id="libSelNone">Seçimi temizle</button>
+    <button class="btn" id="libRequeueSel" title="Güncel modelle yeniden işle; sıranın sonuna eklenir, eski metin yenisi gelene kadar kalır">↻ Seçilenleri yeniden işle</button>
     <button class="btn red" id="libDelSel">Seçilenleri sil</button></div>
   <div class="lib-head" id="libHead"><input type="checkbox" class="cb" id="libAll" title="Görünenlerin tümünü seç"><span>Dosya</span><span>Formatlar</span><span>Boyut</span><span>Tarih</span><span class="acts"></span></div>
   <div class="lib" id="lib"></div>
@@ -499,7 +502,7 @@ function renderLibrary() {
   $('#libBulk').classList.toggle('hidden', !libSelected.size);
   $('#libSel').textContent = `${libSelected.size} dosya seçili`;
   $('#libAll').checked = shown.length > 0 && shown.every(o => libSelected.has(o.name));
-  const key = JSON.stringify([shown.map(o => [o.name, o.size, o.mtime, o.has_srt, o.has_epub, o.has_pdf]), folders, folder, [...libSelected]]);
+  const key = JSON.stringify([shown.map(o => [o.name, o.size, o.mtime, o.has_srt, o.has_epub, o.has_pdf, o.requeued]), folders, folder, [...libSelected]]);
   $('#lcount').textContent = outs.length;
   if (key === libKey) return;  // açık menüleri bozmamak için yalnızca değişince çiz
   libKey = key;
@@ -516,7 +519,7 @@ function renderLibrary() {
     <div class="item" data-name="${esc(o.name)}" data-title="${esc(o.title)}">
       <input type="checkbox" class="cb" data-sel ${libSelected.has(o.name) ? 'checked' : ''}>
       <div class="tcell" style="min-width:0">
-        <div class="title" data-act="read" title="${esc(o.title)}">${esc(o.title)}</div>
+        <div class="title" data-act="read" title="${esc(o.title)}">${esc(o.title)}${o.requeued ? '<span class="tag-req" title="Sıranın sonunda; yeni modelle yeniden işlenecek">yenilenecek</span>' : ''}</div>
         ${o.folder && folders.length > 1 ? `<div class="sub">${esc(o.folder)}</div>` : ''}
       </div>
       <div class="fmts">
@@ -537,7 +540,8 @@ function renderLibrary() {
             ${o.has_pdf ? `<a href="${fileUrl(o.pdf)}" download>${ICON.dl}PDF indir</a>` : ''}
             ${o.has_epub ? `<a href="${fileUrl(o.epub)}" download>${ICON.dl}EPUB indir</a>` : ''}
             ${o.has_srt ? `<a href="${fileUrl(o.srt)}" download>${ICON.dl}SRT altyazı indir</a>` : ''}
-            <hr><button data-act="reprocess">↻ Baştan tekrar işle</button>
+            <hr><button data-act="requeue">↻ Yeni modelle yenile (sıranın sonuna)</button>
+            <button data-act="reprocess">⚡ Hemen tekrar işle (sıranın başına)</button>
             <button class="danger" data-act="delete">✕ Sil</button>
           </div>
         </div>
@@ -580,6 +584,10 @@ $('#lib').addEventListener('click', async e => {
     b.disabled = true; const r = await api('/api/fix/' + enc(name), { method: 'POST' }); b.disabled = false;
     toast(r.message || (r.ok ? 'Tamam' : 'Hata'), r.ok ? 'ok' : 'err'); libKey = ''; refresh(); return;
   }
+  if (act === 'requeue') {
+    b.closest('.menu').classList.remove('open');
+    return requeueOutputs([name]);
+  }
   if (act === 'delete') {
     b.closest('.menu').classList.remove('open');
     return deleteOutputs([name], `"${title}" silinsin mi? (TXT, PDF, EPUB, SRT birlikte silinir; video tekrar işlenmez.)`);
@@ -619,6 +627,14 @@ async function deleteOutputs(names, confirmText) {
   toast(r.message || (r.ok ? 'Silindi' : 'Hata'), r.ok ? 'ok' : 'err');
   names.forEach(n => libSelected.delete(n)); libKey = ''; refresh();
 }
+async function requeueOutputs(names) {
+  if (!names.length) return;
+  if (names.length > 1 && !confirm(`${names.length} dosya güncel modelle yeniden işlensin mi?\n\nSıranın SONUNA eklenir; eski metinler yenisi gelene kadar kütüphanede kalır.`)) return;
+  const r = await api('/api/outputs/requeue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names }) });
+  toast(r.message || (r.ok ? 'Sıraya eklendi' : 'Hata'), r.ok ? 'ok' : 'err');
+  names.forEach(n => libSelected.delete(n)); libKey = ''; refresh();
+}
+$('#libRequeueSel').addEventListener('click', () => requeueOutputs([...libSelected]));
 $('#libAll').addEventListener('change', e => {
   lastShown.forEach(o => e.target.checked ? libSelected.add(o.name) : libSelected.delete(o.name)); libKey = ''; renderLibrary();
 });

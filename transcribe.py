@@ -39,6 +39,7 @@ MAX_FAILURES = int(os.getenv("MAX_FAILURES", "3"))
 INITIAL_PROMPT = os.getenv("WHISPER_INITIAL_PROMPT", "").strip() or None
 CORRECTIONS_FILE = Path(os.getenv("CORRECTIONS_FILE", str(MODELS_DIR / "duzeltmeler.txt")))
 HOTWORDS_FILE = Path(os.getenv("HOTWORDS_FILE", str(MODELS_DIR / "ozel_kelimeler.txt")))
+REQUEUE_FILE = Path(os.getenv("REQUEUE_FILE", str(MODELS_DIR / "requeue_files.txt")))
 SKIPPED_FILE = Path(os.getenv("SKIPPED_FILE", str(MODELS_DIR / "skipped_files.txt")))
 # Whisper döngü (aynı cümleyi tekrar tekrar yazma) önleme ayarları
 CONDITION_ON_PREVIOUS = os.getenv("CONDITION_ON_PREVIOUS_TEXT", "false").lower() == "true"
@@ -152,6 +153,57 @@ def add_skipped(keys):
 def clear_skipped():
     with skipped_lock:
         SKIPPED_FILE.write_text("", encoding="utf-8")
+
+
+requeue_lock = threading.Lock()
+
+
+def load_requeue() -> dict:
+    """Yeniden işlenecekler: state_key -> çıktı txt yolu (OUTPUT_DIR'e göre). Eski çıktılar yenisi gelene kadar durur."""
+    with requeue_lock:
+        try:
+            lines = REQUEUE_FILE.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            return {}
+    out = {}
+    for ln in lines:
+        key, _, name = ln.partition("\t")
+        if key.strip():
+            out[key.strip()] = name.strip()
+    return out
+
+
+def _save_requeue(d: dict):
+    REQUEUE_FILE.write_text("".join(f"{k}\t{v}\n" for k, v in d.items()), encoding="utf-8")
+
+
+def add_requeue(pairs):
+    with requeue_lock:
+        d = {}
+        try:
+            for ln in REQUEUE_FILE.read_text(encoding="utf-8").splitlines():
+                k, _, v = ln.partition("\t")
+                if k.strip():
+                    d[k.strip()] = v.strip()
+        except FileNotFoundError:
+            pass
+        d.update(pairs)
+        _save_requeue(d)
+
+
+def remove_requeue(keys):
+    keys = set(keys)
+    with requeue_lock:
+        try:
+            lines = REQUEUE_FILE.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            return
+        d = {}
+        for ln in lines:
+            k, _, v = ln.partition("\t")
+            if k.strip() and k.strip() not in keys:
+                d[k.strip()] = v.strip()
+        _save_requeue(d)
 
 
 class Cancelled(Exception):
@@ -307,6 +359,7 @@ def is_candidate(item: Path) -> bool:
 def collect_pending():
     processed = load_processed()
     skipped = load_skipped()
+    requeue = load_requeue()
     items = []
     for source_name, base_dir, out_prefix in iter_sources():
         if not base_dir.exists():
@@ -317,11 +370,14 @@ def collect_pending():
             rel_path = item.relative_to(base_dir)
             state_key = f"{source_name}:{rel_path.as_posix()}"
             out_rel_path = out_prefix / rel_path
-            if state_key in processed or state_key in skipped:
+            if state_key in skipped:
                 continue
-            if output_exists(item, out_rel_path):
-                mark_processed(state_key)
-                continue
+            if state_key not in requeue:
+                if state_key in processed:
+                    continue
+                if output_exists(item, out_rel_path):
+                    mark_processed(state_key)
+                    continue
             fail = failures.get(state_key)
             if fail and fail["count"] >= MAX_FAILURES:
                 try:
@@ -331,9 +387,13 @@ def collect_pending():
                     continue
                 failures.pop(state_key, None)
             display_name = f"[{source_name}] {rel_path.as_posix()}"
+            if state_key in requeue:
+                display_name += " (yenileme)"
             items.append((item, state_key, out_rel_path, display_name))
-    # Sıra: önce "tekrar işle" denenler, sonra web'den yüklenenler, sonra MeTube (alfabetik)
-    items.sort(key=lambda x: (0 if x[1] in priority_keys else 1 if x[1].startswith("manual:") else 2))
+    # Sıra: önce "tekrar işle" denenler, sonra web'den yüklenenler, sonra MeTube (alfabetik),
+    # en sonda yeni modelle yenilenmek üzere sıraya alınmış eski dosyalar
+    items.sort(key=lambda x: (0 if x[1] in priority_keys else 3 if x[1] in requeue
+                              else 1 if x[1].startswith("manual:") else 2))
     return items
 
 
@@ -389,8 +449,8 @@ def _record_failure(state_key, filepath, display_name, error):
         pass
 
 
-def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, display_name: str):
-    if output_exists(filepath, out_rel_path):
+def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, display_name: str, force: bool = False):
+    if not force and output_exists(filepath, out_rel_path):
         mark_processed(state_key)
         logger.info(f"[ATLANDI] Zaten mevcut: {display_name}")
         return True
@@ -440,6 +500,7 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
         successful = {fmt for fmt, ok in write_results.items() if ok}
         if required.issubset(successful):
             mark_processed(state_key)
+            remove_requeue([state_key])
             failures.pop(state_key, None)
             elapsed = round(time.time() - start_time, 1)
             logger.info(f"[TAMAMLANDI] {display_name} | Dil: {info.language} | Süre: {elapsed} sn | Çıktılar: {', '.join(sorted(successful))}")
@@ -510,8 +571,10 @@ def worker_loop():
                     state["progress"] = 0
                     state["duration"] = 0
                     state["started_at"] = None
+            requeue_now = load_requeue()
             for filepath, state_key, out_rel_path, display_name in pending:
-                if output_exists(filepath, out_rel_path):
+                force = state_key in requeue_now
+                if not force and output_exists(filepath, out_rel_path):
                     mark_processed(state_key)
                     continue
                 if not is_file_ready(filepath):
@@ -519,7 +582,9 @@ def worker_loop():
                 skipped_now = load_skipped()
                 if state_key in skipped_now or not filepath.exists():
                     continue  # bu taramada arayüzden kaldırılmış
-                process_file(model, filepath, state_key, out_rel_path, display_name)
+                if force and state_key not in load_requeue():
+                    continue  # yenileme arayüzden geri alınmış
+                process_file(model, filepath, state_key, out_rel_path, display_name, force=force)
                 priority_keys.discard(state_key)
                 with status_lock:
                     state["queue"] = [q for q in state["queue"] if q["key"] != state_key]
@@ -658,6 +723,7 @@ def api_upload():
 @app.route("/api/status")
 def api_status():
     outputs = []
+    requeued_names = set(load_requeue().values())
     if OUTPUT_DIR.exists():
         txts = [p for p in OUTPUT_DIR.rglob("*.txt") if p.is_file()]
         for txt_file in sorted(txts, key=lambda p: p.stat().st_mtime, reverse=True):
@@ -672,6 +738,7 @@ def api_status():
             outputs.append({
                 "name": rel_txt, "txt": rel_txt,
                 "title": txt_file.stem,
+                "requeued": rel_txt in requeued_names,
                 "folder": "" if parent == "." else parent,
                 "mtime": int(txt_file.stat().st_mtime),
                 "srt": srt_file.relative_to(OUTPUT_DIR).as_posix() if has_srt else "",
@@ -746,6 +813,12 @@ def api_reprocess(filename):
             p.unlink()
     unmark_processed({state_key})
     priority_keys.add(state_key)
+    with status_lock:  # sıra listesinde hemen, şu an işlenenin arkasında görünsün
+        q = [x for x in state["queue"] if x["key"] != state_key]
+        pos = 1 if q and q[0]["key"] == state["current_key"] else 0
+        src, _, rel = state_key.partition(":")
+        q.insert(pos, {"key": state_key, "name": f"[{src}] {rel}"})
+        state["queue"] = q
     failures.pop(state_key, None)
     epub_fallback_attempted.discard(txt_path)
     logger.info(f"Reprocessing requested for: {state_key}")
@@ -814,9 +887,17 @@ def api_queue_remove():
             keys = [q["key"] for q in state["queue"]]
     if not isinstance(keys, list) or not keys:
         return jsonify({"message": "Kaldırılacak dosya seçilmedi."}), 400
-    deleted, skipped = 0, []
+    deleted, skipped, unrequeued = 0, [], []
+    requeue = load_requeue()
     for key in keys:
         if not isinstance(key, str):
+            continue
+        if key in requeue:
+            # Yenileme sırasından çıkar; eski çıktı kalır, kaynak dosyaya dokunulmaz
+            unrequeued.append(key)
+            with status_lock:
+                if state["current_key"] == key:
+                    cancel_requests.add(key)
             continue
         source, path = _source_path_for_key(key)
         if source is None:
@@ -837,6 +918,8 @@ def api_queue_remove():
         skipped.append(key)
     if skipped:
         add_skipped(skipped)
+    if unrequeued:
+        remove_requeue(unrequeued)
     with status_lock:
         removed = set(keys)
         state["queue"] = [q for q in state["queue"] if q["key"] not in removed]
@@ -847,8 +930,45 @@ def api_queue_remove():
         parts.append(f"{deleted} yüklenen dosya silindi")
     if skipped:
         parts.append(f"{len(skipped)} MeTube dosyası atlanacak")
+    if unrequeued:
+        parts.append(f"{len(unrequeued)} dosyanın yenilenmesi iptal edildi (eski metin duruyor)")
     logger.info(f"[KALDIRILDI] silinen={deleted} atlanan={len(skipped)}")
     return jsonify({"success": True, "message": (", ".join(parts) or "Değişiklik yok") + "."})
+
+
+@app.route("/api/outputs/requeue", methods=["POST"])
+def api_outputs_requeue():
+    """Seçilen hazır dosyaları güncel modelle yeniden işlemek için sıranın SONUNA ekler.
+    Eski TXT/PDF/EPUB/SRT yenisi gelene kadar silinmez."""
+    data = request.get_json(silent=True) or {}
+    names = data.get("names")
+    if not isinstance(names, list) or not names:
+        return jsonify({"message": "Dosya seçilmedi."}), 400
+    pairs, missing = {}, 0
+    for name in names:
+        txt_path = resolve_output_txt(name) if isinstance(name, str) else None
+        if txt_path is None:
+            continue
+        rel_txt = txt_path.relative_to(OUTPUT_DIR.resolve()).as_posix()
+        _, state_key = find_source_for_output(rel_txt)
+        if not state_key:
+            missing += 1
+            continue
+        pairs[state_key] = rel_txt
+        failures.pop(state_key, None)
+    if pairs:
+        add_requeue(pairs)
+        with status_lock:  # sıra listesinde hemen görünsün (bir sonraki taramayı beklemeden)
+            have = {q["key"] for q in state["queue"]}
+            for k in pairs:
+                if k not in have:
+                    src, _, rel = k.partition(":")
+                    state["queue"].append({"key": k, "name": f"[{src}] {rel} (yenileme)"})
+    msg = f"{len(pairs)} dosya sıranın sonuna eklendi; eski metinler yenisi gelene kadar duruyor."
+    if missing:
+        msg += f" {missing} dosyanın kaynak videosu bulunamadı."
+    logger.info(f"[YENİLEME] {len(pairs)} dosya sıraya alındı, {missing} kaynaksız")
+    return jsonify({"success": bool(pairs), "message": msg}), (200 if pairs else 404)
 
 
 @app.route("/api/skipped/restore", methods=["POST"])
@@ -876,6 +996,7 @@ def api_outputs_delete():
         _, state_key = find_source_for_output(rel_txt)
         if state_key:
             mark_processed(state_key)  # kaynak video duruyorsa yeniden işlenmesin
+            remove_requeue([state_key])
         removed = False
         for fmt in ("txt", "srt", "epub", "pdf"):
             p = txt_path.with_suffix(f".{fmt}")
