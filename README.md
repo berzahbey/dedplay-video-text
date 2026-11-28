@@ -191,9 +191,10 @@ Eski dosyalar için kartlardaki **Düzelt** (tek dosya) veya **Tümünü düzelt
 ## ↻ Eski Dosyaları Yeni Modelle Yenileme
 
 Model değiştirdikten sonra (ör. `medium` → `large-v3-turbo`) eski transkriptleri yenilemek için kütüphanede dosyaları seçip **Seçilenleri yeniden işle**'ye basın (tek dosya için ⋯ → **Yeni modelle yenile**).
-- Dosyalar sıranın **sonuna** eklenir; önce yeni videolar işlenir.
+- Dosyalar yeni MeTube videolarının **önüne** eklenir (web'den yüklenenlerden sonra).
 - Eski TXT/PDF/EPUB/SRT, yenisi hazır olana kadar silinmez; bekleyenler kütüphanede **yenilenecek** etiketiyle görünür.
 - Vazgeçmek için "Sırada" listesinde ✕'ye basın — eski metin olduğu gibi kalır.
+- Her satırda dosyanın hangi modelle işlendiği etiketlenir (**medium** sarı, güncel model yeşil). **Model** filtresinden "medium"ı seçip başlıktaki kutuyla hepsini işaretleyerek eskileri tek seferde yenileyebilirsiniz. (Bu özellikten önce işlenmiş dosyaların modeli satır uzunluğundan tahmin edilir.)
 - Hemen işlenmesini istediğiniz tek dosya için ⋯ → **Hemen tekrar işle (sıranın başına)**.
 
 ## 🔂 Tekrar Döngülerini Azaltma

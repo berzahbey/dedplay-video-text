@@ -141,6 +141,12 @@ header { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; fle
 .item:hover { background: rgba(255,255,255,.035); }
 .item .title { font-weight: 550; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .item .title:hover { color: var(--accent); }
+.tag-model { font-size: .64rem; font-weight: 600; padding: 1px 6px; border-radius: 6px; margin-left: 6px; vertical-align: 2px; white-space: nowrap; }
+.tag-model.old { color: #fbbf24; background: rgba(251,191,36,.12); }
+.tag-model.new { color: #34d399; background: rgba(52,211,153,.12); }
+.filters { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: -2px 0 12px; }
+.filters .folder-chips { margin: 0; }
+.flabel { color: var(--dim); font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; }
 .tag-req { font-size: .66rem; font-weight: 600; padding: 1px 6px; border-radius: 6px; margin-left: 6px; vertical-align: 2px;
   color: #93c5fd; background: rgba(110,168,255,.14); white-space: nowrap; }
 .item .sub { color: var(--dim); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -290,10 +296,10 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 13l4 4L19 7"/></svg>Tümünü düzelt</button>
     </div>
   </div>
-  <div class="folder-chips" id="folders"></div>
+  <div class="filters"><div class="folder-chips" id="folders"></div><div class="folder-chips" id="models"></div></div>
   <div class="bulk hidden" id="libBulk"><span class="grow" id="libSel"></span>
     <button class="btn" id="libSelNone">Seçimi temizle</button>
-    <button class="btn" id="libRequeueSel" title="Güncel modelle yeniden işle; sıranın sonuna eklenir, eski metin yenisi gelene kadar kalır">↻ Seçilenleri yeniden işle</button>
+    <button class="btn" id="libRequeueSel" title="Güncel modelle yeniden işle; yeni videolardan önce işlenir, eski metin yenisi gelene kadar kalır">↻ Seçilenleri yeniden işle</button>
     <button class="btn red" id="libDelSel">Seçilenleri sil</button></div>
   <div class="lib-head" id="libHead"><input type="checkbox" class="cb" id="libAll" title="Görünenlerin tümünü seç"><span>Dosya</span><span>Formatlar</span><span>Boyut</span><span>Tarih</span><span class="acts"></span></div>
   <div class="lib" id="lib"></div>
@@ -411,7 +417,8 @@ async function uploadFiles(files) {
 /* ---------- Status ---------- */
 let queueOpen = false; try { queueOpen = localStorage.getItem('queueOpen') === '1'; } catch (_) {}
 let libLimit = 50, lastShown = [];
-const ALL = ':tumu:'; let S = null, lastFetch = 0, folder = ALL, query = '';
+const ALL = ':tumu:'; let modelFilter = ALL;
+const shortModel = m => (m || '').replace(/^large-v3-turbo$/, 'turbo'); let S = null, lastFetch = 0, folder = ALL, query = '';
 function renderNow() {
   if (!S) return;
   const busy = S.current_file && S.current_file !== '-';
@@ -496,18 +503,26 @@ function renderLibrary() {
   const folders = [...new Set(outs.map(o => o.folder))].sort((a, b) => a.localeCompare(b, 'tr'));
   if (folder !== ALL && !folders.includes(folder)) folder = ALL;
   const ql = query.toLocaleLowerCase('tr');
-  const shown = lastShown = outs.filter(o => (folder === ALL || o.folder === folder) && (!ql || o.name.toLocaleLowerCase('tr').includes(ql)));
+  const models = [...new Set(outs.map(o => o.model).filter(Boolean))].sort();
+  if (modelFilter !== ALL && !models.includes(modelFilter)) modelFilter = ALL;
+  const shown = lastShown = outs.filter(o => (folder === ALL || o.folder === folder) && (modelFilter === ALL || o.model === modelFilter)
+    && (!ql || o.name.toLocaleLowerCase('tr').includes(ql)));
   const names = new Set(outs.map(o => o.name));
   for (const n of [...libSelected]) if (!names.has(n)) libSelected.delete(n);
   $('#libBulk').classList.toggle('hidden', !libSelected.size);
   $('#libSel').textContent = `${libSelected.size} dosya seçili`;
   $('#libAll').checked = shown.length > 0 && shown.every(o => libSelected.has(o.name));
-  const key = JSON.stringify([shown.map(o => [o.name, o.size, o.mtime, o.has_srt, o.has_epub, o.has_pdf, o.requeued]), folders, folder, [...libSelected]]);
+  const key = JSON.stringify([shown.map(o => [o.name, o.size, o.mtime, o.has_srt, o.has_epub, o.has_pdf, o.requeued, o.model]), folders, folder, models, modelFilter, [...libSelected]]);
   $('#lcount').textContent = outs.length;
   if (key === libKey) return;  // açık menüleri bozmamak için yalnızca değişince çiz
   libKey = key;
   $('#folders').innerHTML = folders.length > 1
     ? [[ALL, 'Tümü'], ...folders.map(x => [x, x || 'Kök'])].map(([v, l]) => `<button class="fchip ${v === folder ? 'on' : ''}" data-folder="${esc(v)}">${esc(l)}</button>`).join('')
+    : '';
+  const cnt = m => outs.filter(o => o.model === m).length;
+  $('#models').innerHTML = models.length > 1
+    ? `<span class="flabel">Model</span>` + [[ALL, 'Tümü'], ...models.map(m => [m, `${shortModel(m)} (${cnt(m)})`])]
+        .map(([v, l]) => `<button class="fchip ${v === modelFilter ? 'on' : ''}" data-model="${esc(v)}">${esc(l)}</button>`).join('')
     : '';
   if (!shown.length) {
     $('#libHead').classList.add('hidden');
@@ -519,7 +534,7 @@ function renderLibrary() {
     <div class="item" data-name="${esc(o.name)}" data-title="${esc(o.title)}">
       <input type="checkbox" class="cb" data-sel ${libSelected.has(o.name) ? 'checked' : ''}>
       <div class="tcell" style="min-width:0">
-        <div class="title" data-act="read" title="${esc(o.title)}">${esc(o.title)}${o.requeued ? '<span class="tag-req" title="Sıranın sonunda; yeni modelle yeniden işlenecek">yenilenecek</span>' : ''}</div>
+        <div class="title" data-act="read" title="${esc(o.title)}">${esc(o.title)}${o.model ? `<span class="tag-model ${o.model === S.model ? 'new' : 'old'}" title="${esc(o.model)} ile işlendi${o.model_known ? '' : ' (tahmini)'}">${esc(shortModel(o.model))}</span>` : ''}${o.requeued ? '<span class="tag-req" title="Yeni modelle yeniden işlenecek">yenilenecek</span>' : ''}</div>
         ${o.folder && folders.length > 1 ? `<div class="sub">${esc(o.folder)}</div>` : ''}
       </div>
       <div class="fmts">
@@ -540,7 +555,7 @@ function renderLibrary() {
             ${o.has_pdf ? `<a href="${fileUrl(o.pdf)}" download>${ICON.dl}PDF indir</a>` : ''}
             ${o.has_epub ? `<a href="${fileUrl(o.epub)}" download>${ICON.dl}EPUB indir</a>` : ''}
             ${o.has_srt ? `<a href="${fileUrl(o.srt)}" download>${ICON.dl}SRT altyazı indir</a>` : ''}
-            <hr><button data-act="requeue">↻ Yeni modelle yenile (sıranın sonuna)</button>
+            <hr><button data-act="requeue">↻ Yeni modelle yenile</button>
             <button data-act="reprocess">⚡ Hemen tekrar işle (sıranın başına)</button>
             <button class="danger" data-act="delete">✕ Sil</button>
           </div>
@@ -566,6 +581,7 @@ refresh();
 /* ---------- Library interactions ---------- */
 $('#q').addEventListener('input', e => { query = e.target.value.trim(); libLimit = 50; libKey = ''; renderLibrary(); });
 $('#qToggle').addEventListener('click', () => { queueOpen = !queueOpen; try { localStorage.setItem('queueOpen', queueOpen ? '1' : '0'); } catch (_) {} renderLists(); });
+$('#models').addEventListener('click', e => { const b = e.target.closest('[data-model]'); if (!b) return; modelFilter = b.dataset.model; libLimit = 50; libKey = ''; renderLibrary(); });
 $('#folders').addEventListener('click', e => { const b = e.target.closest('[data-folder]'); if (!b) return; folder = b.dataset.folder; libLimit = 50; libKey = ''; renderLibrary(); });
 document.addEventListener('click', e => { if (!e.target.closest('.menu')) document.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open')); });
 
@@ -629,7 +645,7 @@ async function deleteOutputs(names, confirmText) {
 }
 async function requeueOutputs(names) {
   if (!names.length) return;
-  if (names.length > 1 && !confirm(`${names.length} dosya güncel modelle yeniden işlensin mi?\n\nSıranın SONUNA eklenir; eski metinler yenisi gelene kadar kütüphanede kalır.`)) return;
+  if (names.length > 1 && !confirm(`${names.length} dosya güncel modelle yeniden işlensin mi?\n\nYeni videolardan önce işlenir; eski metinler yenisi gelene kadar kütüphanede kalır.`)) return;
   const r = await api('/api/outputs/requeue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names }) });
   toast(r.message || (r.ok ? 'Sıraya eklendi' : 'Hata'), r.ok ? 'ok' : 'err');
   names.forEach(n => libSelected.delete(n)); libKey = ''; refresh();

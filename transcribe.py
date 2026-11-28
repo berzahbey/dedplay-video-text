@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import re
+import json
 import time
 import threading
 import subprocess
@@ -39,6 +40,7 @@ MAX_FAILURES = int(os.getenv("MAX_FAILURES", "3"))
 INITIAL_PROMPT = os.getenv("WHISPER_INITIAL_PROMPT", "").strip() or None
 CORRECTIONS_FILE = Path(os.getenv("CORRECTIONS_FILE", str(MODELS_DIR / "duzeltmeler.txt")))
 HOTWORDS_FILE = Path(os.getenv("HOTWORDS_FILE", str(MODELS_DIR / "ozel_kelimeler.txt")))
+META_FILE = Path(os.getenv("META_FILE", str(MODELS_DIR / "output_meta.json")))
 REQUEUE_FILE = Path(os.getenv("REQUEUE_FILE", str(MODELS_DIR / "requeue_files.txt")))
 SKIPPED_FILE = Path(os.getenv("SKIPPED_FILE", str(MODELS_DIR / "skipped_files.txt")))
 # Whisper döngü (aynı cümleyi tekrar tekrar yazma) önleme ayarları
@@ -153,6 +155,52 @@ def add_skipped(keys):
 def clear_skipped():
     with skipped_lock:
         SKIPPED_FILE.write_text("", encoding="utf-8")
+
+
+meta_lock = threading.Lock()
+_infer_cache = {}
+
+
+def _load_meta() -> dict:
+    try:
+        return json.loads(META_FILE.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def set_meta(rel_txt: str, **fields):
+    with meta_lock:
+        d = _load_meta()
+        d.setdefault(rel_txt, {}).update(fields)
+        META_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=0), encoding="utf-8")
+
+
+def drop_meta(rel_txts):
+    with meta_lock:
+        d = _load_meta()
+        changed = False
+        for r in rel_txts:
+            changed |= d.pop(r, None) is not None
+        if changed:
+            META_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=0), encoding="utf-8")
+
+
+def infer_model(txt_path: Path) -> str:
+    """Kaydı olmayan eski çıktılar için tahmin: large-v3-turbo uzun satırlar (çok cümle) üretir,
+    medium kısa satırlar. Ortalama satır uzunluğu ~85 karakterden büyükse turbo sayılır."""
+    try:
+        st = txt_path.stat()
+    except FileNotFoundError:
+        return ""
+    key = (str(txt_path), st.st_mtime, st.st_size)
+    if key not in _infer_cache:
+        try:
+            lines = [ln for ln in txt_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        except OSError:
+            lines = []
+        avg = (sum(map(len, lines)) / len(lines)) if lines else 0
+        _infer_cache[key] = "large-v3-turbo" if avg >= 85 else "medium"
+    return _infer_cache[key]
 
 
 requeue_lock = threading.Lock()
@@ -390,10 +438,10 @@ def collect_pending():
             if state_key in requeue:
                 display_name += " (yenileme)"
             items.append((item, state_key, out_rel_path, display_name))
-    # Sıra: önce "tekrar işle" denenler, sonra web'den yüklenenler, sonra MeTube (alfabetik),
-    # en sonda yeni modelle yenilenmek üzere sıraya alınmış eski dosyalar
-    items.sort(key=lambda x: (0 if x[1] in priority_keys else 3 if x[1] in requeue
-                              else 1 if x[1].startswith("manual:") else 2))
+    # Sıra: önce "hemen tekrar işle" denenler, sonra web'den yüklenenler, sonra yeni modelle
+    # yenilenecek eski dosyalar, en son yeni MeTube videoları (alfabetik)
+    items.sort(key=lambda x: (0 if x[1] in priority_keys else 1 if x[1].startswith("manual:")
+                              else 2 if x[1] in requeue else 3))
     return items
 
 
@@ -501,6 +549,7 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
         if required.issubset(successful):
             mark_processed(state_key)
             remove_requeue([state_key])
+            set_meta((out_rel_path.parent / f"{filepath.stem}.txt").as_posix(), model=MODEL_SIZE, at=int(time.time()))
             failures.pop(state_key, None)
             elapsed = round(time.time() - start_time, 1)
             logger.info(f"[TAMAMLANDI] {display_name} | Dil: {info.language} | Süre: {elapsed} sn | Çıktılar: {', '.join(sorted(successful))}")
@@ -724,6 +773,7 @@ def api_upload():
 def api_status():
     outputs = []
     requeued_names = set(load_requeue().values())
+    meta = _load_meta()
     if OUTPUT_DIR.exists():
         txts = [p for p in OUTPUT_DIR.rglob("*.txt") if p.is_file()]
         for txt_file in sorted(txts, key=lambda p: p.stat().st_mtime, reverse=True):
@@ -739,6 +789,8 @@ def api_status():
                 "name": rel_txt, "txt": rel_txt,
                 "title": txt_file.stem,
                 "requeued": rel_txt in requeued_names,
+                "model": (meta.get(rel_txt) or {}).get("model") or infer_model(txt_file),
+                "model_known": bool((meta.get(rel_txt) or {}).get("model")),
                 "folder": "" if parent == "." else parent,
                 "mtime": int(txt_file.stat().st_mtime),
                 "srt": srt_file.relative_to(OUTPUT_DIR).as_posix() if has_srt else "",
@@ -938,7 +990,7 @@ def api_queue_remove():
 
 @app.route("/api/outputs/requeue", methods=["POST"])
 def api_outputs_requeue():
-    """Seçilen hazır dosyaları güncel modelle yeniden işlemek için sıranın SONUNA ekler.
+    """Seçilen hazır dosyaları güncel modelle yeniden işlemek için yeni MeTube videolarının ÖNÜNE ekler.
     Eski TXT/PDF/EPUB/SRT yenisi gelene kadar silinmez."""
     data = request.get_json(silent=True) or {}
     names = data.get("names")
@@ -963,8 +1015,13 @@ def api_outputs_requeue():
             for k in pairs:
                 if k not in have:
                     src, _, rel = k.partition(":")
-                    state["queue"].append({"key": k, "name": f"[{src}] {rel} (yenileme)"})
-    msg = f"{len(pairs)} dosya sıranın sonuna eklendi; eski metinler yenisi gelene kadar duruyor."
+                    # şu an işlenenin hemen arkasına (yeni MeTube videolarının önüne)
+                    pos = 1 if state["queue"] and state["queue"][0]["key"] == state["current_key"] else 0
+                    while pos < len(state["queue"]) and (state["queue"][pos]["key"].startswith("manual:")
+                                                         or state["queue"][pos]["name"].endswith("(yenileme)")):
+                        pos += 1
+                    state["queue"].insert(pos, {"key": k, "name": f"[{src}] {rel} (yenileme)"})
+    msg = f"{len(pairs)} dosya yeni videolardan önce yenilenecek; eski metinler yenisi gelene kadar duruyor."
     if missing:
         msg += f" {missing} dosyanın kaynak videosu bulunamadı."
     logger.info(f"[YENİLEME] {len(pairs)} dosya sıraya alındı, {missing} kaynaksız")
@@ -997,6 +1054,7 @@ def api_outputs_delete():
         if state_key:
             mark_processed(state_key)  # kaynak video duruyorsa yeniden işlenmesin
             remove_requeue([state_key])
+        drop_meta([rel_txt])
         removed = False
         for fmt in ("txt", "srt", "epub", "pdf"):
             p = txt_path.with_suffix(f".{fmt}")
