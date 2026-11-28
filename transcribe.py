@@ -78,6 +78,7 @@ state = {
 failures = {}
 epub_fallback_attempted = set()
 cancel_requests = set()
+priority_keys = set()  # "tekrar işle" ile sıranın başına alınanlar
 
 
 def safe_filename(name: str) -> str:
@@ -318,6 +319,8 @@ def collect_pending():
                 failures.pop(state_key, None)
             display_name = f"[{source_name}] {rel_path.as_posix()}"
             items.append((item, state_key, out_rel_path, display_name))
+    # Sıra: önce "tekrar işle" denenler, sonra web'den yüklenenler, sonra MeTube (alfabetik)
+    items.sort(key=lambda x: (0 if x[1] in priority_keys else 1 if x[1].startswith("manual:") else 2))
     return items
 
 
@@ -504,9 +507,11 @@ def worker_loop():
                 if state_key in skipped_now or not filepath.exists():
                     continue  # bu taramada arayüzden kaldırılmış
                 process_file(model, filepath, state_key, out_rel_path, display_name)
+                priority_keys.discard(state_key)
                 with status_lock:
                     state["queue"] = [q for q in state["queue"] if q["key"] != state_key]
                     state["failed"] = _failed_list()
+                break  # her dosyadan sonra yeniden tara: yeni yüklenen / tekrar işlenen öne geçsin
         except Exception as e:
             logger.error(f"Worker loop error: {e}")
             with status_lock:
@@ -727,6 +732,7 @@ def api_reprocess(filename):
         if p.exists():
             p.unlink()
     unmark_processed({state_key})
+    priority_keys.add(state_key)
     failures.pop(state_key, None)
     epub_fallback_attempted.discard(txt_path)
     logger.info(f"Reprocessing requested for: {state_key}")
