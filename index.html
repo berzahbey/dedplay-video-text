@@ -115,23 +115,41 @@ header { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; fle
 .qitem .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qitem.fail { border-color: rgba(248,113,113,.3); }
 .qitem.fail small { color: #fca5a5; display: block; white-space: normal; }
+.qtoggle { margin-left: auto; }
+.qsum { color: var(--muted); font-size: .82rem; }
 .src { font-size: .7rem; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,.07); color: var(--muted); flex: none; }
 
-/* Library */
-.lib { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
-@media (max-width: 520px) { .lib { grid-template-columns: 1fr; } }
-.item { background: var(--card); border: 1px solid var(--card-b); border-radius: 14px; padding: 14px 16px;
-  display: flex; flex-direction: column; gap: 10px; transition: .2s; }
-.item:hover { border-color: rgba(110,168,255,.35); transform: translateY(-1px); }
-.item .title { font-weight: 600; line-height: 1.35; word-break: break-word; }
-.item .meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: .78rem; }
+/* Library (list) */
+.lib { background: var(--card); border: 1px solid var(--card-b); border-radius: 14px; }
+.item { display: grid; grid-template-columns: minmax(0,1fr) 196px 72px 100px 112px; align-items: center; gap: 14px;
+  padding: 10px 14px; border-top: 1px solid var(--card-b); transition: background .15s; }
+.item:first-child { border-top: 0; border-radius: 14px 14px 0 0; }
+.item:last-child { border-radius: 0 0 14px 14px; }
+.item:only-child { border-radius: 14px; }
+.item:hover { background: rgba(255,255,255,.035); }
+.item .title { font-weight: 550; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.item .title:hover { color: var(--accent); }
+.item .sub { color: var(--dim); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .fmts { display: flex; gap: 4px; }
+.item .num { color: var(--muted); font-size: .8rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.item .actions { display: flex; gap: 4px; justify-content: flex-end; }
+.lib-head { display: grid; grid-template-columns: minmax(0,1fr) 196px 72px 100px 112px; gap: 14px; padding: 0 14px 6px;
+  color: var(--dim); font-size: .7rem; text-transform: uppercase; letter-spacing: .07em; }
+.lib-head span:nth-child(3), .lib-head span:nth-child(4) { text-align: right; }
+
+@media (max-width: 760px) {
+  .lib-head { display: none; }
+  .item { grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "t a" "f f"; row-gap: 6px; }
+  .item .tcell { grid-area: t; } .item .actions { grid-area: a; }
+  .item .fmts { grid-area: f; } .item .num { display: none; }
+  .item .title { white-space: normal; }
+}
+.more-row { text-align: center; padding: 10px; border-top: 1px solid var(--card-b); }
 .fmt { font-size: .68rem; font-weight: 700; letter-spacing: .04em; padding: 2px 7px; border-radius: 6px; text-decoration: none; }
 .fmt.txt { color: var(--txt); background: rgba(96,165,250,.12); }
 .fmt.srt { color: var(--srt); background: rgba(251,191,36,.12); }
 .fmt.epub { color: var(--epub); background: rgba(192,132,252,.12); }
 .fmt.pdf { color: var(--pdf); background: rgba(248,113,113,.12); }
-.item .actions { display: flex; gap: 6px; margin-top: auto; flex-wrap: wrap; }
-.item .actions .spacer { flex: 1; }
 .empty { text-align: center; color: var(--muted); padding: 34px 10px; border: 1px dashed var(--card-b); border-radius: 14px; }
 .folder-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: -2px 0 12px; }
 .fchip { border: 1px solid var(--card-b); background: transparent; color: var(--muted); border-radius: 999px; padding: 4px 11px;
@@ -140,9 +158,10 @@ header { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; fle
 
 /* Menu */
 .menu { position: relative; }
-.menu-pop { position: absolute; right: 0; bottom: calc(100% + 6px); background: #161e3a; border: 1px solid var(--card-b);
+.menu-pop { position: absolute; right: 0; top: calc(100% + 6px); background: #161e3a; border: 1px solid var(--card-b);
   border-radius: 12px; padding: 6px; min-width: 170px; box-shadow: 0 16px 40px rgba(0,0,0,.45); display: none; z-index: 5; }
 .menu.open .menu-pop { display: block; }
+.menu.up .menu-pop { top: auto; bottom: calc(100% + 6px); }
 .menu-pop a, .menu-pop button { display: flex; width: 100%; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px;
   background: none; border: 0; text-align: left; cursor: pointer; text-decoration: none; color: var(--text); font-size: .85rem; }
 .menu-pop a:hover, .menu-pop button:hover { background: rgba(255,255,255,.07); }
@@ -226,8 +245,9 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
   </div>
 
   <div id="queueWrap" class="hidden">
-    <div class="sec-head"><h2>Sırada</h2><span class="count" id="qcount">0</span></div>
-    <div class="list" id="queue"></div>
+    <div class="sec-head"><h2>Sırada</h2><span class="count" id="qcount">0</span><span class="qsum" id="qsum"></span>
+      <button class="btn qtoggle" id="qToggle">Göster</button></div>
+    <div class="list hidden" id="queue"></div>
   </div>
 
   <div class="sec-head">
@@ -244,6 +264,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
     </div>
   </div>
   <div class="folder-chips" id="folders"></div>
+  <div class="lib-head" id="libHead"><span>Dosya</span><span>Formatlar</span><span>Boyut</span><span>Tarih</span><span class="acts"></span></div>
   <div class="lib" id="lib"></div>
 </div>
 
@@ -343,6 +364,8 @@ async function uploadFiles(files) {
 }
 
 /* ---------- Status ---------- */
+let queueOpen = false; try { queueOpen = localStorage.getItem('queueOpen') === '1'; } catch (_) {}
+let libLimit = 50;
 const ALL = ':tumu:'; let S = null, lastFetch = 0, folder = ALL, query = '';
 function renderNow() {
   if (!S) return;
@@ -372,10 +395,19 @@ function renderLists() {
   const waiting = q.filter(x => x !== current);
   $('#queueWrap').classList.toggle('hidden', !waiting.length);
   $('#qcount').textContent = waiting.length;
+  const bySrc = {};
+  waiting.forEach(x => { const m = x.match(/^\[([^\]]+)\]/); const k = m ? m[1] : '?'; bySrc[k] = (bySrc[k] || 0) + 1; });
+  $('#qsum').textContent = Object.entries(bySrc).map(([k, v]) => `${k}: ${v}`).join(' · ');
+  $('#queue').classList.toggle('hidden', !queueOpen);
+  $('#qToggle').textContent = queueOpen ? 'Gizle' : 'Göster';
+  if (!queueOpen) { $('#queue').innerHTML = ''; return renderFailed(); }
   $('#queue').innerHTML = waiting.map((x, i) => {
     const m = x.match(/^\[([^\]]+)\]\s*(.*)$/) || [0, '', x];
     return `<div class="qitem"><span class="n">${i + 1}</span><span class="t" title="${esc(m[2])}">${esc(m[2])}</span><span class="src">${esc(m[1])}</span></div>`;
   }).join('');
+  renderFailed();
+}
+function renderFailed() {
   const f = S.failed || [];
   $('#failedWrap').classList.toggle('hidden', !f.length);
   $('#fcount').textContent = f.length;
@@ -403,38 +435,42 @@ function renderLibrary() {
     ? [[ALL, 'Tümü'], ...folders.map(x => [x, x || 'Kök'])].map(([v, l]) => `<button class="fchip ${v === folder ? 'on' : ''}" data-folder="${esc(v)}">${esc(l)}</button>`).join('')
     : '';
   if (!shown.length) {
+    $('#libHead').classList.add('hidden');
     $('#lib').innerHTML = `<div class="empty">${outs.length ? 'Aramaya uyan dosya yok.' : 'Henüz tamamlanan dosya yok. Yukarıdan bir video yükleyin.'}</div>`;
     return;
   }
-  $('#lib').innerHTML = shown.map(o => `
-    <article class="item" data-name="${esc(o.name)}" data-title="${esc(o.title)}">
-      <div class="title">${esc(o.title)}</div>
-      <div class="meta">
-        ${o.folder ? `<span class="src">${esc(o.folder)}</span>` : ''}
-        <span>${fmtSize(o.size)}</span><span>·</span><span>${fmtDate(o.mtime)}</span>
-        <span style="margin-left:auto;display:flex;gap:4px">
-          <a class="fmt txt" href="${fileUrl(o.txt)}" download title="TXT indir">TXT</a>
-          ${o.has_pdf ? `<a class="fmt pdf" href="${fileUrl(o.pdf)}" target="_blank" title="PDF aç">PDF</a>` : ''}
-          ${o.has_srt ? `<a class="fmt srt" href="${fileUrl(o.srt)}" download title="SRT indir">SRT</a>` : ''}
-          ${o.has_epub ? `<a class="fmt epub" href="${fileUrl(o.epub)}" download title="EPUB indir">EPUB</a>` : ''}
-        </span>
+  $('#libHead').classList.toggle('hidden', !shown.length);
+  const rows = shown.slice(0, libLimit).map(o => `
+    <div class="item" data-name="${esc(o.name)}" data-title="${esc(o.title)}">
+      <div class="tcell" style="min-width:0">
+        <div class="title" data-act="read" title="${esc(o.title)}">${esc(o.title)}</div>
+        ${o.folder && folders.length > 1 ? `<div class="sub">${esc(o.folder)}</div>` : ''}
       </div>
+      <div class="fmts">
+        <a class="fmt txt" href="${fileUrl(o.txt)}" download title="TXT indir">TXT</a>
+        ${o.has_pdf ? `<a class="fmt pdf" href="${fileUrl(o.pdf)}" target="_blank" title="PDF aç">PDF</a>` : ''}
+        ${o.has_epub ? `<a class="fmt epub" href="${fileUrl(o.epub)}" download title="EPUB indir">EPUB</a>` : ''}
+        ${o.has_srt ? `<a class="fmt srt" href="${fileUrl(o.srt)}" download title="SRT altyazı indir">SRT</a>` : ''}
+      </div>
+      <div class="num">${fmtSize(o.size)}</div>
+      <div class="num">${fmtDate(o.mtime)}</div>
       <div class="actions">
-        <button class="btn" data-act="read">${ICON.read}Oku</button>
-        <button class="btn" data-act="fix" title="Kelime düzeltmelerini uygula">${ICON.fix}Düzelt</button>
-        <span class="spacer"></span>
+        <button class="btn icon" data-act="read" title="Oku">${ICON.read}</button>
+        <button class="btn icon" data-act="fix" title="Kelime düzeltmelerini uygula">${ICON.fix}</button>
         <div class="menu">
           <button class="btn icon" data-act="menu" title="Diğer">${ICON.more}</button>
           <div class="menu-pop">
             <a href="${fileUrl(o.txt)}" download>${ICON.dl}TXT indir</a>
             ${o.has_pdf ? `<a href="${fileUrl(o.pdf)}" download>${ICON.dl}PDF indir</a>` : ''}
-            ${o.has_srt ? `<a href="${fileUrl(o.srt)}" download>${ICON.dl}SRT altyazı indir</a>` : ''}
             ${o.has_epub ? `<a href="${fileUrl(o.epub)}" download>${ICON.dl}EPUB indir</a>` : ''}
+            ${o.has_srt ? `<a href="${fileUrl(o.srt)}" download>${ICON.dl}SRT altyazı indir</a>` : ''}
             <hr><button class="danger" data-act="reprocess">↻ Baştan tekrar işle</button>
           </div>
         </div>
       </div>
-    </article>`).join('');
+    </div>`).join('');
+  const rest = shown.length - libLimit;
+  $('#lib').innerHTML = rows + (rest > 0 ? `<div class="more-row"><button class="btn" id="moreBtn">${rest} dosya daha göster</button></div>` : '');
 }
 
 async function refresh() {
@@ -450,16 +486,19 @@ setInterval(refresh, 3000);
 refresh();
 
 /* ---------- Library interactions ---------- */
-$('#q').addEventListener('input', e => { query = e.target.value.trim(); libKey = ''; renderLibrary(); });
-$('#folders').addEventListener('click', e => { const b = e.target.closest('[data-folder]'); if (!b) return; folder = b.dataset.folder; libKey = ''; renderLibrary(); });
+$('#q').addEventListener('input', e => { query = e.target.value.trim(); libLimit = 50; libKey = ''; renderLibrary(); });
+$('#qToggle').addEventListener('click', () => { queueOpen = !queueOpen; try { localStorage.setItem('queueOpen', queueOpen ? '1' : '0'); } catch (_) {} renderLists(); });
+$('#folders').addEventListener('click', e => { const b = e.target.closest('[data-folder]'); if (!b) return; folder = b.dataset.folder; libLimit = 50; libKey = ''; renderLibrary(); });
 document.addEventListener('click', e => { if (!e.target.closest('.menu')) document.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open')); });
 
 $('#lib').addEventListener('click', async e => {
+  if (e.target.closest('#moreBtn')) { libLimit += 100; libKey = ''; renderLibrary(); return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const card = b.closest('.item'); const name = card.dataset.name; const title = card.dataset.title;
   const act = b.dataset.act;
   if (act === 'menu') { const m = b.closest('.menu'); const was = m.classList.contains('open');
-    document.querySelectorAll('.menu.open').forEach(x => x.classList.remove('open')); if (!was) m.classList.add('open'); return; }
+    document.querySelectorAll('.menu.open').forEach(x => x.classList.remove('open'));
+    if (!was) { m.classList.toggle('up', b.getBoundingClientRect().bottom > innerHeight - 230); m.classList.add('open'); } return; }
   if (act === 'read') return openReader(name, title);
   if (act === 'fix') {
     b.disabled = true; const r = await api('/api/fix/' + enc(name), { method: 'POST' }); b.disabled = false;
