@@ -174,6 +174,19 @@ def load_hotwords():
     return ", ".join(words) or None
 
 
+def proper_nouns() -> frozenset:
+    """Özel isim listesindeki kelimeler (büyük harfleri korunur)."""
+    hw = load_hotwords() or ""
+    from text_cleanup import _tr_lower
+    words = set()
+    for part in re.split(r"[,\n]", hw):
+        for w in part.split():
+            w = w.strip("\"'“”‘’().;:!?")
+            if w[:1].isupper():
+                words.add(_tr_lower(w.split("'")[0]))
+    return frozenset(words)
+
+
 def output_exists(filepath: Path, out_rel_path: Path) -> bool:
     target_dir = OUTPUT_DIR / out_rel_path.parent
     stem = filepath.stem
@@ -336,7 +349,7 @@ def write_outputs(segments, filepath: Path, out_rel_path: Path, video_duration: 
     target_dir = OUTPUT_DIR / out_rel_path.parent
     target_dir.mkdir(parents=True, exist_ok=True)
     stem = filepath.stem
-    entries = clean_segments(segments, corrections)
+    entries = clean_segments(segments, corrections, proper_nouns())
     results = {}
     if "txt" in OUTPUT_FORMATS:
         try:
@@ -541,7 +554,7 @@ def fix_output(txt_path: Path) -> dict:
         raw = srt_path.read_text(encoding="utf-8")
         segs = [_Seg(_ts_to_sec(a), _ts_to_sec(b), " ".join(t.split("\n")))
                 for a, b, t in _SRT_BLOCK_RE.findall(raw)]
-        entries = clean_segments(segs, corrections)
+        entries = clean_segments(segs, corrections, proper_nouns())
         write_srt(srt_path, entries)
         changed["srt"] = srt_path.read_text(encoding="utf-8") != raw
     if txt_path.is_file():

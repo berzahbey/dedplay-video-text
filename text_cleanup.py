@@ -164,6 +164,34 @@ def collapse_phrase_loops(text: str, max_n: int = 8) -> str:
     return " ".join(out)
 
 
+_SENT_END = ".!?…"
+
+
+def fix_title_case(text: str, keep=frozenset()) -> str:
+    """'Merkezini Bulmak. Sandığınız Kadar Kolay Bir Şey Değil' gibi her kelimesi büyük harfle
+    başlayan Whisper çıktısını normal cümle düzenine çevirir. Kısaltmalar (DEHB, ÖSS) ve
+    özel isim listesindeki kelimeler korunur."""
+    words = text.split()
+    alpha = [w for w in words if any(ch.isalpha() for ch in w)]
+    if len(alpha) < 6:
+        return text
+    caps = sum(1 for w in alpha if w.lstrip("\"'“‘(").lstrip()[:1].isupper())
+    if caps / len(alpha) < 0.8:
+        return text
+    out, start = [], True
+    for w in words:
+        core = w.strip("\"'“”‘’().,;:!?…")
+        base = core.split("'")[0].split("’")[0]
+        is_acronym = len(base) > 1 and base.isupper()
+        if start or is_acronym or _tr_lower(base) in keep:
+            out.append(w)
+        else:
+            i = next((k for k, ch in enumerate(w) if ch.isalpha()), None)
+            out.append(w if i is None else w[:i] + _tr_lower(w[i]) + w[i + 1:])
+        start = w[-1:] in _SENT_END
+    return " ".join(out)
+
+
 def clean_text(text: str, corrections: "Corrections | None" = None) -> str:
     text = (text or "").strip()
     if not text:
@@ -177,14 +205,17 @@ def clean_text(text: str, corrections: "Corrections | None" = None) -> str:
     return text.strip()
 
 
-def clean_segments(segments, corrections: "Corrections | None" = None):
-    """(start, end, text) üçlüleri döner; uydurma ve tekrar segmentleri atılır."""
+def clean_segments(segments, corrections: "Corrections | None" = None, keep=frozenset()):
+    """(start, end, text) üçlüleri döner; uydurma ve tekrar segmentleri atılır.
+
+    keep: büyük harfi korunacak özel isimler (küçük harfle, ör. {"pomodoro", "whatsapp"})."""
     out = []
     recent = []  # son kabul edilen 4 segmentin normal hali
     for seg in segments:
         text = clean_text(getattr(seg, "text", ""), corrections)
         if not text or is_hallucination(text):
             continue
+        text = fix_title_case(text, keep)
         n = _norm(text)
         if recent and n == recent[-1]:
             # Aynı cümle art arda tekrarlanıyorsa (Whisper döngüsü) birleştir
