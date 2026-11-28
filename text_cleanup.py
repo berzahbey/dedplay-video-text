@@ -97,6 +97,12 @@ class Corrections:
             text = pattern.sub(repl, text)
         return text
 
+    def rule_count(self) -> int:
+        with self._lock:
+            self._mtime = None  # dosya aynı saniyede değişmiş olabilir; her sorguda taze oku
+            self._load()
+            return len(self._rules)
+
     def ensure_template(self):
         if self.path.exists():
             return

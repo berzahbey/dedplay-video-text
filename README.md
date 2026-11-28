@@ -2,7 +2,7 @@
 
 MeTube indirme klasörünü ve manuel yükleme klasörünü izleyen, **faster-whisper** (int8 CPU optimizasyonlu) kullanarak videoları metne dönüştüren Docker uygulaması.
 
-**Çıktı formatları:** `.txt` (düz metin) • `.srt` (altyazı) • `.epub` (e-kitap)
+**Çıktı formatları:** `.txt` (düz metin) • `.pdf` (okunaklı belge) • `.epub` (e-kitap) • `.srt` (zaman damgalı altyazı)
 
 ---
 
@@ -158,6 +158,10 @@ Sonra `docker-compose.yml` içindeki `image:` satırını açın ve `build:` kı
 
 ---
 
+## 📄 PDF Çıktısı
+
+Her transkript için Türkçe karakter destekli, paragraflara bölünmüş A4 PDF üretilir. Daha önce işlenmiş dosyaların eksik PDF'leri uygulama açılınca otomatik oluşturulur. Kapatmak için: `PDF_OUTPUT=false`.
+
 ## ✏️ Kelime Hatalarını Düzeltme
 
 Uygulama her yeni transkriptte otomatik olarak:
@@ -166,14 +170,14 @@ Uygulama her yeni transkriptte otomatik olarak:
 - noktalamadan önceki boşlukları düzeltir,
 - **düzeltme sözlüğünü** uygular.
 
-Düzeltme sözlüğü: `/DATA/AppData/video-transcribe/models/duzeltmeler.txt` (ilk açılışta oluşturulur). ZimaOS dosya yöneticisinden düzenleyebilirsiniz:
+Düzeltme sözlüğünü arayüzdeki **Düzeltme sözlüğü** düğmesinden düzenleyebilirsiniz (dosya: `/DATA/AppData/video-transcribe/models/duzeltmeler.txt`):
 
 ```
 yanlış => doğru
 inşallah => inşaallah
 ```
 
-Eski dosyalar için arayüzdeki **Düzelt** (tek dosya) veya **Tümünde Kelime Hatalarını Düzelt** butonunu kullanın. Video tekrar işlenmez, sadece metin düzeltilir.
+Eski dosyalar için kartlardaki **Düzelt** (tek dosya) veya **Tümünü düzelt** düğmesini kullanın. Video tekrar işlenmez, sadece metin düzeltilir.
 
 İsteğe bağlı: `WHISPER_INITIAL_PROMPT` ortam değişkeniyle Whisper'a özel isim/terim ipucu verebilirsiniz.
 

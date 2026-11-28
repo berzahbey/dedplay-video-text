@@ -83,4 +83,3 @@ x-casaos:
     zh: 使用 faster-whisper 将视频转录为文本，支持 TXT、SRT、EPUB 输出
   supported_arch:
     - amd64
-    - arm64

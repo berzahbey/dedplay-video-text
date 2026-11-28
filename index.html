@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>Dedplay Video-Text</title>
+<link rel="icon" href="/icon.png">
+<style>
+:root {
+  --bg: #0b1020; --bg2: #0f1630; --card: rgba(255,255,255,.04); --card-b: rgba(255,255,255,.08);
+  --text: #e8ecf6; --muted: #8e98b3; --dim: #5d6683;
+  --accent: #6ea8ff; --accent2: #8b7bff; --ok: #34d399; --warn: #fbbf24; --err: #f87171;
+  --txt: #60a5fa; --srt: #fbbf24; --epub: #c084fc; --pdf: #f87171;
+  --r: 16px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: radial-gradient(1200px 600px at 10% -10%, #1b2a5a 0%, transparent 60%),
+              radial-gradient(900px 500px at 100% 0%, #2a1d55 0%, transparent 55%), var(--bg);
+  background-attachment: fixed; min-height: 100vh;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+button, input, textarea { font: inherit; color: inherit; }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; }
+
+/* Header */
+header { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; flex-wrap: wrap; }
+.logo { width: 42px; height: 42px; border-radius: 12px; background: linear-gradient(135deg, var(--accent), var(--accent2));
+  display: grid; place-items: center; box-shadow: 0 8px 24px rgba(110,168,255,.3); flex: none; }
+.logo svg { width: 22px; height: 22px; }
+.brand h1 { font-size: 1.25rem; margin: 0; letter-spacing: -.01em; }
+.brand p { margin: 0; color: var(--muted); font-size: .85rem; }
+.chips { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--card-b); font-size: .8rem; color: var(--muted); }
+.chip b { color: var(--text); font-weight: 600; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.dot.ok { background: var(--ok); box-shadow: 0 0 0 3px rgba(52,211,153,.18); }
+.dot.busy { background: var(--accent); animation: pulse 1.4s infinite; }
+.dot.err { background: var(--err); }
+@keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(110,168,255,.5); } 50% { box-shadow: 0 0 0 6px rgba(110,168,255,0); } }
+
+/* Cards */
+.card { background: var(--card); border: 1px solid var(--card-b); border-radius: var(--r); padding: 20px;
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; margin-bottom: 16px; }
+@media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+.label { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; margin: 0 0 10px; }
+
+/* Now processing */
+.now-title { font-size: 1.15rem; font-weight: 650; margin: 0 0 4px; word-break: break-word; }
+.now-sub { color: var(--muted); font-size: .85rem; margin-bottom: 16px; min-height: 1.3em; }
+.bar { height: 10px; border-radius: 999px; background: rgba(255,255,255,.06); overflow: hidden; position: relative; }
+.bar > i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .6s ease; }
+.bar.indet > i { width: 30% !important; animation: indet 1.4s ease-in-out infinite; }
+@keyframes indet { 0% { left: -30%; } 100% { left: 100%; } }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 16px; }
+@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+.stat { background: rgba(255,255,255,.03); border: 1px solid var(--card-b); border-radius: 12px; padding: 10px 12px; }
+.stat span { display: block; color: var(--muted); font-size: .72rem; }
+.stat b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.idle { display: flex; align-items: center; gap: 12px; color: var(--muted); padding: 8px 0 4px; }
+.idle svg { width: 28px; height: 28px; opacity: .6; flex: none; }
+
+/* Upload */
+.drop { border: 1.5px dashed rgba(255,255,255,.18); border-radius: 14px; padding: 22px 16px; text-align: center;
+  cursor: pointer; transition: .2s; display: block; }
+.drop:hover, .drop.over { border-color: var(--accent); background: rgba(110,168,255,.07); }
+.drop svg { width: 30px; height: 30px; color: var(--accent); }
+.drop strong { display: block; margin: 6px 0 2px; }
+.drop small { color: var(--muted); }
+.drop input { display: none; }
+.uploads { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.uploads li { font-size: .82rem; }
+.uploads .row { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.uploads .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uploads .bar { height: 5px; }
+.uploads li.done .bar > i { background: var(--ok); }
+.uploads li.fail .bar > i { background: var(--err); }
+
+/* Section header */
+.sec-head { display: flex; align-items: center; gap: 10px; margin: 28px 0 12px; flex-wrap: wrap; }
+.sec-head h2 { font-size: 1.05rem; margin: 0; }
+.count { background: rgba(255,255,255,.08); border-radius: 999px; padding: 1px 9px; font-size: .78rem; color: var(--muted); }
+.sec-head .tools { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.search { position: relative; }
+.search input { background: var(--card); border: 1px solid var(--card-b); border-radius: 10px; padding: 8px 12px 8px 34px;
+  width: 230px; outline: none; transition: .2s; }
+.search input:focus { border-color: var(--accent); }
+.search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--muted); }
+@media (max-width: 520px) { .search, .search input { width: 100%; } .sec-head .tools { width: 100%; } }
+
+/* Buttons */
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--card-b); background: rgba(255,255,255,.05);
+  padding: 8px 12px; border-radius: 10px; cursor: pointer; font-size: .84rem; text-decoration: none; color: var(--text);
+  transition: .15s; white-space: nowrap; }
+.btn:hover { background: rgba(255,255,255,.1); }
+.btn:disabled { opacity: .5; cursor: progress; }
+.btn svg { width: 15px; height: 15px; }
+.btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); border: 0; color: #fff; }
+.btn.ghost { background: transparent; }
+.btn.icon { padding: 7px; }
+.btn.danger:hover { background: rgba(248,113,113,.15); border-color: rgba(248,113,113,.4); color: #fecaca; }
+
+/* Queue / failed */
+.list { display: grid; gap: 6px; }
+.qitem { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--card);
+  border: 1px solid var(--card-b); font-size: .88rem; }
+.qitem .n { color: var(--dim); font-variant-numeric: tabular-nums; width: 22px; }
+.qitem .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qitem.fail { border-color: rgba(248,113,113,.3); }
+.qitem.fail small { color: #fca5a5; display: block; white-space: normal; }
+.src { font-size: .7rem; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,.07); color: var(--muted); flex: none; }
+
+/* Library */
+.lib { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+@media (max-width: 520px) { .lib { grid-template-columns: 1fr; } }
+.item { background: var(--card); border: 1px solid var(--card-b); border-radius: 14px; padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 10px; transition: .2s; }
+.item:hover { border-color: rgba(110,168,255,.35); transform: translateY(-1px); }
+.item .title { font-weight: 600; line-height: 1.35; word-break: break-word; }
+.item .meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: .78rem; }
+.fmt { font-size: .68rem; font-weight: 700; letter-spacing: .04em; padding: 2px 7px; border-radius: 6px; text-decoration: none; }
+.fmt.txt { color: var(--txt); background: rgba(96,165,250,.12); }
+.fmt.srt { color: var(--srt); background: rgba(251,191,36,.12); }
+.fmt.epub { color: var(--epub); background: rgba(192,132,252,.12); }
+.fmt.pdf { color: var(--pdf); background: rgba(248,113,113,.12); }
+.item .actions { display: flex; gap: 6px; margin-top: auto; flex-wrap: wrap; }
+.item .actions .spacer { flex: 1; }
+.empty { text-align: center; color: var(--muted); padding: 34px 10px; border: 1px dashed var(--card-b); border-radius: 14px; }
+.folder-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: -2px 0 12px; }
+.fchip { border: 1px solid var(--card-b); background: transparent; color: var(--muted); border-radius: 999px; padding: 4px 11px;
+  font-size: .78rem; cursor: pointer; }
+.fchip.on { background: rgba(110,168,255,.15); border-color: rgba(110,168,255,.5); color: var(--text); }
+
+/* Menu */
+.menu { position: relative; }
+.menu-pop { position: absolute; right: 0; bottom: calc(100% + 6px); background: #161e3a; border: 1px solid var(--card-b);
+  border-radius: 12px; padding: 6px; min-width: 170px; box-shadow: 0 16px 40px rgba(0,0,0,.45); display: none; z-index: 5; }
+.menu.open .menu-pop { display: block; }
+.menu-pop a, .menu-pop button { display: flex; width: 100%; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px;
+  background: none; border: 0; text-align: left; cursor: pointer; text-decoration: none; color: var(--text); font-size: .85rem; }
+.menu-pop a:hover, .menu-pop button:hover { background: rgba(255,255,255,.07); }
+.menu-pop .danger { color: #fca5a5; }
+.menu-pop svg { width: 15px; height: 15px; flex: none; }
+.menu-pop hr { border: 0; border-top: 1px solid var(--card-b); margin: 4px 0; }
+
+/* Modal */
+.modal { position: fixed; inset: 0; background: rgba(3,6,18,.7); display: none; align-items: center; justify-content: center;
+  padding: 20px; z-index: 20; backdrop-filter: blur(4px); }
+.modal.open { display: flex; }
+.sheet { background: #11183a; border: 1px solid var(--card-b); border-radius: 18px; width: min(820px, 100%);
+  max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+.sheet-head { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--card-b); }
+.sheet-head h3 { margin: 0; font-size: 1rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-body { padding: 18px; overflow: auto; }
+.reader p { margin: 0 0 .85em; line-height: 1.75; font-size: 1.02rem; color: #dde3f3; }
+.sheet textarea { width: 100%; min-height: 320px; background: rgba(0,0,0,.25); border: 1px solid var(--card-b); border-radius: 12px;
+  padding: 12px; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; outline: none; }
+.sheet textarea:focus { border-color: var(--accent); }
+.sheet-foot { padding: 14px 18px; border-top: 1px solid var(--card-b); display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+.hint { color: var(--muted); font-size: .8rem; margin-right: auto; }
+code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; font-size: .85em; }
+
+/* Toast */
+.toasts { position: fixed; bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: grid; gap: 8px; z-index: 30; width: min(440px, calc(100% - 32px)); }
+.toast { background: #1a2347; border: 1px solid var(--card-b); border-left: 3px solid var(--accent); padding: 10px 14px; border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.4); font-size: .88rem; animation: tin .25s ease; }
+.toast.ok { border-left-color: var(--ok); } .toast.err { border-left-color: var(--err); }
+@keyframes tin { from { opacity: 0; transform: translateY(8px); } }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="M17 14l4 2.5-4 2.5z" fill="#fff"/></svg></div>
+    <div class="brand"><h1>Dedplay Video-Text</h1><p>Videodan metne · TXT · PDF · EPUB · SRT</p></div>
+    <div class="chips">
+      <span class="chip"><span class="dot" id="hdot"></span><span id="hstate">Bağlanıyor…</span></span>
+      <span class="chip">Model <b id="model">-</b></span>
+      <span class="chip">Dil <b id="lang">-</b></span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card" id="nowCard">
+      <p class="label">Şu an</p>
+      <div id="nowBusy" class="hidden">
+        <p class="now-title" id="nowTitle">-</p>
+        <div class="now-sub" id="nowPhase"></div>
+        <div class="bar" id="nowBar"><i></i></div>
+        <div class="stats">
+          <div class="stat"><span>İlerleme</span><b id="sPct">0%</b></div>
+          <div class="stat"><span>Geçen süre</span><b id="sElapsed">0:00</b></div>
+          <div class="stat"><span>Kalan (tahmini)</span><b id="sEta">–</b></div>
+          <div class="stat"><span>Video süresi</span><b id="sDur">–</b></div>
+        </div>
+      </div>
+      <div id="nowIdle" class="idle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <div><div id="idleText" style="color:var(--text)">Beklemede</div><small>MeTube klasörü ve yüklenen dosyalar izleniyor.</small></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <p class="label">Dosya yükle</p>
+      <label class="drop" id="drop">
+        <input type="file" id="fileInput" multiple accept="video/*,audio/*,.mp4,.mkv,.mov,.webm,.avi,.flv,.m4v,.mp3,.wav,.m4a,.ogg,.flac">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <strong>Dosyaları sürükle ya da seç</strong>
+        <small>Video veya ses · birden fazla dosya seçilebilir</small>
+      </label>
+      <ul class="uploads" id="uploads"></ul>
+    </section>
+  </div>
+
+  <div id="failedWrap" class="hidden">
+    <div class="sec-head"><h2>Başarısız</h2><span class="count" id="fcount">0</span></div>
+    <div class="list" id="failed"></div>
+  </div>
+
+  <div id="queueWrap" class="hidden">
+    <div class="sec-head"><h2>Sırada</h2><span class="count" id="qcount">0</span></div>
+    <div class="list" id="queue"></div>
+  </div>
+
+  <div class="sec-head">
+    <h2>Kütüphane</h2><span class="count" id="lcount">0</span>
+    <div class="tools">
+      <div class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="q" type="search" placeholder="Ara…" autocomplete="off">
+      </div>
+      <button class="btn" id="dictBtn" title="Whisper'ın yanlış yazdığı kelimeleri düzelt">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M6 15l8-8 3 3-8 8H6z"/></svg>Düzeltme sözlüğü</button>
+      <button class="btn" id="fixAllBtn" title="Sözlüğü ve temizliği tüm dosyalara uygula">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 13l4 4L19 7"/></svg>Tümünü düzelt</button>
+    </div>
+  </div>
+  <div class="folder-chips" id="folders"></div>
+  <div class="lib" id="lib"></div>
+</div>
+
+<div class="modal" id="readerModal">
+  <div class="sheet">
+    <div class="sheet-head"><h3 id="readerTitle"></h3>
+      <button class="btn" id="copyBtn">Kopyala</button>
+      <button class="btn icon ghost" data-close title="Kapat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="sheet-body reader" id="readerBody"></div>
+  </div>
+</div>
+
+<div class="modal" id="dictModal">
+  <div class="sheet">
+    <div class="sheet-head"><h3>Düzeltme sözlüğü</h3>
+      <button class="btn icon ghost" data-close title="Kapat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <p style="margin-top:0;color:var(--muted);font-size:.9rem">Her satıra <code>yanlış =&gt; doğru</code> yazın. Tam kelime eşleşir, büyük/küçük harf fark etmez.
+        Yeni dosyalara otomatik uygulanır; eskiler için <b>Tümünü düzelt</b>'e basın. <code>#</code> ile başlayan satırlar yorumdur.</p>
+      <textarea id="dictText" spellcheck="false"></textarea>
+    </div>
+    <div class="sheet-foot"><span class="hint" id="dictHint"></span>
+      <button class="btn" data-close>Vazgeç</button>
+      <button class="btn" id="dictSaveApply">Kaydet ve tümüne uygula</button>
+      <button class="btn primary" id="dictSave">Kaydet</button>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const enc = p => p.split('/').map(encodeURIComponent).join('/');
+const fileUrl = p => '/files/' + enc(p);
+const fmtTime = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return h ? `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}` : `${m}:${String(x).padStart(2,'0')}`; };
+const fmtSize = kb => kb >= 1024 ? (kb/1024).toFixed(1) + ' MB' : kb.toFixed(1) + ' KB';
+const fmtDate = t => new Date(t*1000).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+function toast(msg, kind = '') {
+  const el = document.createElement('div'); el.className = 'toast ' + kind; el.textContent = msg;
+  $('#toasts').appendChild(el); setTimeout(() => el.remove(), 4200);
+}
+async function api(url, opts = {}) {
+  try {
+    const res = await fetch(url, opts);
+    const out = await res.json().catch(() => ({}));
+    return { ok: res.ok, ...out };
+  } catch (e) { return { ok: false, message: 'Sunucuya ulaşılamadı' }; }
+}
+
+/* ---------- Modals ---------- */
+document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => {
+  if (e.target === m || e.target.closest('[data-close]')) m.classList.remove('open');
+}));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal.open').forEach(m => m.classList.remove('open')); });
+
+/* ---------- Upload ---------- */
+const drop = $('#drop'), fileInput = $('#fileInput');
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => uploadFiles(Array.from(e.dataTransfer.files || [])));
+fileInput.addEventListener('change', () => { uploadFiles(Array.from(fileInput.files || [])); fileInput.value = ''; });
+
+function uploadOne(f, li) {
+  return new Promise(resolve => {
+    const xhr = new XMLHttpRequest(); const fd = new FormData(); fd.append('files', f);
+    const bar = li.querySelector('.bar > i'), pct = li.querySelector('.pct');
+    xhr.open('POST', '/api/upload');
+    xhr.upload.onprogress = e => { if (e.lengthComputable) { const p = Math.round(e.loaded / e.total * 100); bar.style.width = p + '%'; pct.textContent = p + '%'; } };
+    xhr.onload = () => { let out = {}; try { out = JSON.parse(xhr.responseText); } catch (_) {}
+      const ok = xhr.status >= 200 && xhr.status < 300 && out.saved && out.saved.length;
+      li.classList.add(ok ? 'done' : 'fail'); bar.style.width = '100%';
+      pct.textContent = ok ? 'Sırada' : (xhr.status === 413 ? 'Çok büyük' : (out.message || 'Hata'));
+      resolve(ok); };
+    xhr.onerror = () => { li.classList.add('fail'); pct.textContent = 'Bağlantı hatası'; resolve(false); };
+    xhr.send(fd);
+  });
+}
+async function uploadFiles(files) {
+  if (!files.length) return;
+  const ul = $('#uploads');
+  const items = files.map(f => {
+    const li = document.createElement('li');
+    li.innerHTML = `<div class="row"><span class="name">${esc(f.name)}</span><span class="pct">Bekliyor</span></div><div class="bar"><i></i></div>`;
+    ul.appendChild(li); return [f, li];
+  });
+  let ok = 0;
+  for (const [f, li] of items) if (await uploadOne(f, li)) ok++;
+  toast(`${ok}/${files.length} dosya kuyruğa eklendi`, ok === files.length ? 'ok' : 'err');
+  refresh();
+  setTimeout(() => items.forEach(([, li]) => li.classList.contains('done') && li.remove()), 6000);
+}
+
+/* ---------- Status ---------- */
+const ALL = ':tumu:'; let S = null, lastFetch = 0, folder = ALL, query = '';
+function renderNow() {
+  if (!S) return;
+  const busy = S.current_file && S.current_file !== '-';
+  $('#nowBusy').classList.toggle('hidden', !busy);
+  $('#nowIdle').classList.toggle('hidden', busy);
+  const st = S.status.toLowerCase();
+  const err = st.includes('hata');
+  $('#hdot').className = 'dot ' + (err ? 'err' : busy ? 'busy' : st.includes('beklemede') ? 'ok' : 'busy');
+  $('#hstate').textContent = err ? 'Hata' : busy ? 'İşleniyor' : st.includes('beklemede') ? 'Hazır' : S.status.replace(/\.+$/, '');
+  if (!busy) { $('#idleText').textContent = err ? S.status : (st.includes('beklemede') ? 'Beklemede' : S.status); return; }
+  $('#nowTitle').textContent = S.current_file.replace(/^\[[^\]]+\]\s*/, '');
+  $('#nowPhase').textContent = S.status;
+  const elapsed = S.started_at ? (Date.now()/1000 - S.started_at + S.clock_skew) : S.elapsed;
+  const pct = S.progress || 0;
+  $('#nowBar').classList.toggle('indet', pct === 0);
+  $('#nowBar > i').style.width = pct + '%';
+  $('#sPct').textContent = pct + '%';
+  $('#sElapsed').textContent = fmtTime(elapsed);
+  $('#sDur').textContent = S.duration ? fmtTime(S.duration) : '–';
+  $('#sEta').textContent = pct >= 3 && pct < 100 ? fmtTime(elapsed * (100 - pct) / pct) : '–';
+}
+
+function renderLists() {
+  const q = S.queue || [];
+  const current = S.current_file;
+  const waiting = q.filter(x => x !== current);
+  $('#queueWrap').classList.toggle('hidden', !waiting.length);
+  $('#qcount').textContent = waiting.length;
+  $('#queue').innerHTML = waiting.map((x, i) => {
+    const m = x.match(/^\[([^\]]+)\]\s*(.*)$/) || [0, '', x];
+    return `<div class="qitem"><span class="n">${i + 1}</span><span class="t" title="${esc(m[2])}">${esc(m[2])}</span><span class="src">${esc(m[1])}</span></div>`;
+  }).join('');
+  const f = S.failed || [];
+  $('#failedWrap').classList.toggle('hidden', !f.length);
+  $('#fcount').textContent = f.length;
+  $('#failed').innerHTML = f.map(x => `<div class="qitem fail"><span class="t">${esc(x.name)}<small>${x.count} deneme · ${esc(x.error)}</small></span></div>`).join('');
+}
+
+const ICON = {
+  read: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z"/></svg>',
+  dl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+  fix: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 13l4 4L19 7"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+};
+let libKey = '';
+function renderLibrary() {
+  const outs = S.outputs || [];
+  const folders = [...new Set(outs.map(o => o.folder))].sort((a, b) => a.localeCompare(b, 'tr'));
+  if (folder !== ALL && !folders.includes(folder)) folder = ALL;
+  const ql = query.toLocaleLowerCase('tr');
+  const shown = outs.filter(o => (folder === ALL || o.folder === folder) && (!ql || o.name.toLocaleLowerCase('tr').includes(ql)));
+  const key = JSON.stringify([shown.map(o => [o.name, o.size, o.mtime, o.has_srt, o.has_epub, o.has_pdf]), folders, folder]);
+  $('#lcount').textContent = outs.length;
+  if (key === libKey) return;  // açık menüleri bozmamak için yalnızca değişince çiz
+  libKey = key;
+  $('#folders').innerHTML = folders.length > 1
+    ? [[ALL, 'Tümü'], ...folders.map(x => [x, x || 'Kök'])].map(([v, l]) => `<button class="fchip ${v === folder ? 'on' : ''}" data-folder="${esc(v)}">${esc(l)}</button>`).join('')
+    : '';
+  if (!shown.length) {
+    $('#lib').innerHTML = `<div class="empty">${outs.length ? 'Aramaya uyan dosya yok.' : 'Henüz tamamlanan dosya yok. Yukarıdan bir video yükleyin.'}</div>`;
+    return;
+  }
+  $('#lib').innerHTML = shown.map(o => `
+    <article class="item" data-name="${esc(o.name)}" data-title="${esc(o.title)}">
+      <div class="title">${esc(o.title)}</div>
+      <div class="meta">
+        ${o.folder ? `<span class="src">${esc(o.folder)}</span>` : ''}
+        <span>${fmtSize(o.size)}</span><span>·</span><span>${fmtDate(o.mtime)}</span>
+        <span style="margin-left:auto;display:flex;gap:4px">
+          <a class="fmt txt" href="${fileUrl(o.txt)}" download title="TXT indir">TXT</a>
+          ${o.has_pdf ? `<a class="fmt pdf" href="${fileUrl(o.pdf)}" target="_blank" title="PDF aç">PDF</a>` : ''}
+          ${o.has_srt ? `<a class="fmt srt" href="${fileUrl(o.srt)}" download title="SRT indir">SRT</a>` : ''}
+          ${o.has_epub ? `<a class="fmt epub" href="${fileUrl(o.epub)}" download title="EPUB indir">EPUB</a>` : ''}
+        </span>
+      </div>
+      <div class="actions">
+        <button class="btn" data-act="read">${ICON.read}Oku</button>
+        <button class="btn" data-act="fix" title="Kelime düzeltmelerini uygula">${ICON.fix}Düzelt</button>
+        <span class="spacer"></span>
+        <div class="menu">
+          <button class="btn icon" data-act="menu" title="Diğer">${ICON.more}</button>
+          <div class="menu-pop">
+            <a href="${fileUrl(o.txt)}" download>${ICON.dl}TXT indir</a>
+            ${o.has_pdf ? `<a href="${fileUrl(o.pdf)}" download>${ICON.dl}PDF indir</a>` : ''}
+            ${o.has_srt ? `<a href="${fileUrl(o.srt)}" download>${ICON.dl}SRT altyazı indir</a>` : ''}
+            ${o.has_epub ? `<a href="${fileUrl(o.epub)}" download>${ICON.dl}EPUB indir</a>` : ''}
+            <hr><button class="danger" data-act="reprocess">↻ Baştan tekrar işle</button>
+          </div>
+        </div>
+      </div>
+    </article>`).join('');
+}
+
+async function refresh() {
+  const r = await api('/api/status');
+  if (!r.ok) { $('#hdot').className = 'dot err'; $('#hstate').textContent = 'Bağlantı yok'; return; }
+  r.clock_skew = (r.server_time ? r.server_time - Date.now()/1000 : 0);
+  S = r; lastFetch = Date.now();
+  $('#model').textContent = r.model; $('#lang').textContent = r.lang;
+  renderNow(); renderLists(); renderLibrary();
+}
+setInterval(renderNow, 1000);
+setInterval(refresh, 3000);
+refresh();
+
+/* ---------- Library interactions ---------- */
+$('#q').addEventListener('input', e => { query = e.target.value.trim(); libKey = ''; renderLibrary(); });
+$('#folders').addEventListener('click', e => { const b = e.target.closest('[data-folder]'); if (!b) return; folder = b.dataset.folder; libKey = ''; renderLibrary(); });
+document.addEventListener('click', e => { if (!e.target.closest('.menu')) document.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open')); });
+
+$('#lib').addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const card = b.closest('.item'); const name = card.dataset.name; const title = card.dataset.title;
+  const act = b.dataset.act;
+  if (act === 'menu') { const m = b.closest('.menu'); const was = m.classList.contains('open');
+    document.querySelectorAll('.menu.open').forEach(x => x.classList.remove('open')); if (!was) m.classList.add('open'); return; }
+  if (act === 'read') return openReader(name, title);
+  if (act === 'fix') {
+    b.disabled = true; const r = await api('/api/fix/' + enc(name), { method: 'POST' }); b.disabled = false;
+    toast(r.message || (r.ok ? 'Tamam' : 'Hata'), r.ok ? 'ok' : 'err'); libKey = ''; refresh(); return;
+  }
+  if (act === 'reprocess') {
+    b.closest('.menu').classList.remove('open');
+    if (!confirm(`"${title}" baştan işlenecek. Mevcut TXT/SRT/EPUB silinir. Devam edilsin mi?`)) return;
+    const r = await api('/api/reprocess/' + enc(name), { method: 'POST' });
+    toast(r.message || (r.ok ? 'Kuyruğa eklendi' : 'Hata'), r.ok ? 'ok' : 'err'); libKey = ''; refresh();
+  }
+});
+
+let readerText = '';
+async function openReader(name, title) {
+  $('#readerTitle').textContent = title; $('#readerBody').innerHTML = '<p style="color:var(--muted)">Yükleniyor…</p>';
+  $('#readerModal').classList.add('open');
+  try {
+    const res = await fetch(fileUrl(name)); readerText = await res.text();
+    const paras = []; let buf = '';
+    for (const ln of readerText.split(/\n+/)) { const t = ln.trim(); if (!t) continue;
+      buf = buf ? buf + ' ' + t : t;
+      if (buf.length >= 650 && /[.!?…]$/.test(buf)) { paras.push(buf); buf = ''; } }
+    if (buf) paras.push(buf);
+    $('#readerBody').innerHTML = paras.map(p => `<p>${esc(p)}</p>`).join('') || '<p style="color:var(--muted)">Boş dosya</p>';
+    $('#readerBody').scrollTop = 0;
+  } catch (_) { $('#readerBody').innerHTML = '<p style="color:var(--err)">Dosya okunamadı</p>'; }
+}
+$('#copyBtn').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(readerText); toast('Metin kopyalandı', 'ok'); }
+  catch (_) { const r = document.createRange(); r.selectNodeContents($('#readerBody')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('Metni seçtim, kopyalayabilirsiniz'); }
+});
+
+/* ---------- Corrections ---------- */
+$('#dictBtn').addEventListener('click', async () => {
+  $('#dictHint').textContent = ''; $('#dictModal').classList.add('open');
+  const r = await api('/api/corrections');
+  $('#dictText').value = r.content || '';
+  $('#dictHint').textContent = r.ok ? `${r.rules ?? 0} kural` : 'Okunamadı';
+});
+async function saveDict(applyAll) {
+  const r = await api('/api/corrections', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content: $('#dictText').value }) });
+  if (!r.ok) { toast(r.message || 'Kaydedilemedi', 'err'); return; }
+  toast(`Sözlük kaydedildi (${r.rules} kural)`, 'ok');
+  $('#dictModal').classList.remove('open');
+  if (applyAll) fixAll(false);
+}
+$('#dictSave').addEventListener('click', () => saveDict(false));
+$('#dictSaveApply').addEventListener('click', () => saveDict(true));
+
+async function fixAll(ask = true) {
+  if (ask && !confirm('Düzeltme sözlüğü ve temizlik tüm dosyalara uygulansın mı? (Videolar tekrar işlenmez.)')) return;
+  const r = await api('/api/fix-all', { method: 'POST' });
+  toast(r.message || (r.ok ? 'Başladı' : 'Hata'), r.ok ? 'ok' : 'err');
+}
+$('#fixAllBtn').addEventListener('click', () => fixAll(true));
+</script>
+</body>
+</html>

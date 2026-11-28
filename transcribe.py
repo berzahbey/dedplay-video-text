@@ -6,10 +6,11 @@ import threading
 import subprocess
 import logging
 from pathlib import Path
-from flask import Flask, render_template_string, send_from_directory, jsonify, request
+from flask import Flask, Response, send_file, send_from_directory, jsonify, request
 from faster_whisper import WhisperModel
 from config import config
 from epub_generator import EPUBGenerator
+from pdf_generator import generate_pdf
 from text_cleanup import Corrections, clean_segments, clean_text, is_hallucination
 
 # Config (tüm ayarlar artık ortam değişkenlerinden / config.py'den gelir)
@@ -27,6 +28,9 @@ CPU_THREADS = config.cpu_threads
 COMPUTE_TYPE = config.compute_type
 DEVICE = config.device
 OUTPUT_FORMATS = [f for f in config.output_formats if f]
+# PDF, OUTPUT_FORMATS'a dokunmadan da açılır (ZimaOS'taki mevcut ayarlar değiştirilmeden çalışsın diye)
+if os.getenv("PDF_OUTPUT", "true").lower() == "true" and "pdf" not in OUTPUT_FORMATS:
+    OUTPUT_FORMATS.append("pdf")
 BEAM_SIZE = config.beam_size
 VAD_MIN_SILENCE_MS = config.vad_min_silence_ms
 SCAN_INTERVAL = max(1, config.scan_interval)
@@ -55,6 +59,7 @@ state = {
     "progress": 0,
     "duration": 0,
     "elapsed": 0,
+    "started_at": None,
     "model": MODEL_SIZE,
     "lang": LANGUAGE or "auto",
     "queue": [],
@@ -179,20 +184,41 @@ def build_epub_from_txt(txt_path: Path, epub_path: Path) -> bool:
         return False
 
 
-def auto_generate_missing_epubs():
-    if "epub" not in OUTPUT_FORMATS or not OUTPUT_DIR.exists():
+def _txt_lines(txt_path: Path):
+    return [ln.strip() for ln in txt_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+
+def build_pdf_from_txt(txt_path: Path, pdf_path: Path) -> bool:
+    try:
+        return generate_pdf(_txt_lines(txt_path), txt_path.stem, pdf_path, config.epub_author)
+    except Exception as e:
+        logger.error(f"PDF build failed for {txt_path}: {e}")
+        return False
+
+
+def auto_generate_missing_docs():
+    """Eski çıktılarda eksik EPUB/PDF varsa TXT'den üretir (her dosya için bir kez denenir)."""
+    wanted = [f for f in ("epub", "pdf") if f in OUTPUT_FORMATS]
+    if not wanted or not OUTPUT_DIR.exists():
         return
     for txt_file in sorted(OUTPUT_DIR.rglob("*.txt")):
         if txt_file in epub_fallback_attempted:
             continue
         if not txt_file.is_file() or txt_file.stat().st_size == 0:
             continue
-        epub_file = txt_file.with_suffix(".epub")
-        if epub_file.is_file() and epub_file.stat().st_size > 0:
+        missing = [f for f in wanted
+                   if not (txt_file.with_suffix(f".{f}").is_file() and txt_file.with_suffix(f".{f}").stat().st_size > 0)]
+        if not missing:
             continue
-        epub_fallback_attempted.add(txt_file)  # başarısız olursa her 4 sn'de tekrar denenmesin
-        logger.info(f"[OTO-EPUB] Eksik EPUB üretiliyor: {txt_file.relative_to(OUTPUT_DIR).as_posix()}")
-        build_epub_from_txt(txt_file, epub_file)
+        epub_fallback_attempted.add(txt_file)  # başarısız olursa her taramada tekrar denenmesin
+        rel = txt_file.relative_to(OUTPUT_DIR).as_posix()
+        logger.info(f"[OTO-BELGE] Eksik {', '.join(m.upper() for m in missing)} üretiliyor: {rel}")
+        with status_lock:
+            state["status"] = f"Eksik {'/'.join(m.upper() for m in missing)} üretiliyor: {txt_file.stem}"
+        if "epub" in missing:
+            build_epub_from_txt(txt_file, txt_file.with_suffix(".epub"))
+        if "pdf" in missing:
+            build_pdf_from_txt(txt_file, txt_file.with_suffix(".pdf"))
 
 
 def iter_sources():
@@ -275,6 +301,8 @@ def write_outputs(segments, filepath: Path, out_rel_path: Path, video_duration: 
         except Exception as e:
             logger.error(f"EPUB write failed: {e}")
             results["epub"] = False
+    if "pdf" in OUTPUT_FORMATS:
+        results["pdf"] = generate_pdf([t for _, _, t in entries], stem, target_dir / f"{stem}.pdf", config.epub_author)
     return results
 
 
@@ -302,6 +330,7 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
         state["progress"] = 0
         state["elapsed"] = 0
         state["duration"] = 0
+        state["started_at"] = start_time
     try:
         extract_audio(filepath, wav_path)
         segments, info = model.transcribe(
@@ -314,12 +343,13 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
         )
         total_dur = round(info.duration, 1) if info.duration else 0
         with status_lock:
-            state["status"] = "Metne dönüştürülüyor..."
+            state["status"] = "Konuşma algılanıyor..."
             state["duration"] = total_dur
         segments_list = []
         for seg in segments:
             segments_list.append(seg)
             with status_lock:
+                state["status"] = "Metne dönüştürülüyor..."
                 if total_dur > 0:
                     state["progress"] = min(99, int((seg.end / total_dur) * 100))
                 state["elapsed"] = round(time.time() - start_time, 1)
@@ -378,7 +408,7 @@ def worker_loop():
     logger.info("[HAZIR] MeTube, yerel klasör ve çoklu web yükleme izleniyor...")
     while True:
         try:
-            auto_generate_missing_epubs()
+            auto_generate_missing_docs()
             pending = collect_pending()
             with status_lock:
                 state["queue"] = [x[3] for x in pending]
@@ -388,6 +418,7 @@ def worker_loop():
                     state["current_file"] = "-"
                     state["progress"] = 0
                     state["duration"] = 0
+                    state["started_at"] = None
             for filepath, state_key, out_rel_path, display_name in pending:
                 if output_exists(filepath, out_rel_path):
                     mark_processed(state_key)
@@ -445,6 +476,8 @@ def fix_output(txt_path: Path) -> dict:
             changed["epub"] = _epub_generator().generate(segs, txt_path, txt_path.with_suffix(".epub"), entries[-1][1], config.epub_language)
         else:
             changed["epub"] = build_epub_from_txt(txt_path, txt_path.with_suffix(".epub"))
+    if "pdf" in OUTPUT_FORMATS and (changed.get("txt") or changed.get("srt") or not txt_path.with_suffix(".pdf").exists()):
+        changed["pdf"] = build_pdf_from_txt(txt_path, txt_path.with_suffix(".pdf"))
     return changed
 
 
@@ -481,181 +514,20 @@ def find_source_for_output(rel_txt: str):
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = config.max_content_length
 
-HTML_PAGE = """
-<!doctype html>
-<html lang="tr">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dedplay Video-Text</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; }
-    .container { max-width: 980px; margin: 0 auto; }
-    h1 { font-size: 1.5rem; margin-bottom: 16px; color: #38bdf8; }
-    .card { background: #1e293b; border-radius: 12px; padding: 20px; margin-bottom: 20px; border: 1px solid #334155; }
-    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; background: #0284c7; color: #fff; }
-    .badge.warning { background: #f59e0b; }
-    .badge.error { background: #ef4444; }
-    .badge.success { background: #22c55e; }
-    .progress-wrap { background: #0f172a; border-radius: 8px; height: 22px; overflow: hidden; margin: 14px 0; border: 1px solid #334155; }
-    .progress-bar { background: #22c55e; height: 100%; width: 0%; transition: width 0.5s; text-align: center; font-size: 0.8rem; line-height: 22px; color: #052e16; font-weight: bold; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #334155; font-size: 0.9rem; word-break: break-word; }
-    a.btn, button.btn { display: inline-block; padding: 8px 14px; background: #0284c7; color: #fff; text-decoration: none; border: none; border-radius: 8px; font-size: 0.85rem; cursor: pointer; margin-right: 6px; }
-    a.btn.sec, button.btn.sec { background: #334155; color: #38bdf8; padding: 5px 10px; font-size: 0.8rem; }
-    button.btn.warn { background: #f59e0b; color: #1f1300; padding: 5px 10px; font-size: 0.8rem; }
-    button.btn.danger { background: #ef4444; color: #fff; padding: 5px 10px; font-size: 0.8rem; }
-    a.btn:hover, button.btn:hover { opacity: 0.9; }
-    button.btn:disabled { opacity: 0.5; cursor: wait; }
-    input[type="file"] { color: #cbd5e1; margin-bottom: 8px; display: block; }
-    .muted { color: #94a3b8; font-size: 0.85rem; }
-    .err { color: #fca5a5; font-size: 0.8rem; }
-    .selected-list { margin: 6px 0 12px 0; padding-left: 18px; color: #cbd5e1; font-size: 0.85rem; }
-    .format-badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 0.7rem; margin-right: 4px; background: #334155; color: #94a3b8; }
-    .format-badge.txt { background: #1e3a5f; color: #38bdf8; }
-    .format-badge.srt { background: #1e3a5f; color: #f59e0b; }
-    .format-badge.epub { background: #1e3a5f; color: #a855f7; }
-    .actions { display: flex; gap: 4px; flex-wrap: wrap; }
-  </style>
-</head>
-<body>
-<div class="container">
-  <h1>Dedplay Video → Metin Dönüştürücü</h1>
-  <div class="card">
-    <h3>Tek veya Çoklu Dosya Yükle (iPhone, Tablet, PC)</h3>
-    <form id="uploadForm">
-      <input type="file" id="fileInput" name="files" multiple accept="video/*,audio/*,.mp4,.mkv,.mov,.webm,.avi,.flv,.m4v,.mp3,.wav,.m4a,.ogg,.flac">
-      <ul class="selected-list" id="selectedList"></ul>
-      <button type="submit" class="btn" id="uploadBtn">Kuyruğa Yükle</button>
-      <span class="muted" id="uploadStatus"></span>
-    </form>
-    <div class="muted" style="margin-top:10px;">Sunucu klasörü: <code>/DATA/AppData/video-transcribe/manual-input</code></div>
-  </div>
-  <div class="card">
-    <div><span class="badge" id="status">Yükleniyor...</span> <span class="muted" id="meta"></span></div>
-    <h3 id="current" style="margin:12px 0 6px 0;">-</h3>
-    <div class="progress-wrap"><div class="progress-bar" id="bar">0%</div></div>
-    <div class="muted" id="timer">Geçen süre: 0 sn</div>
-  </div>
-  <div class="card">
-    <h3>Tamamlanan Dosyalar</h3>
-    <button class="btn sec" id="fixAllBtn" title="Düzeltme sözlüğünü ve temizliği tüm çıktılara uygular">Tümünde Kelime Hatalarını Düzelt</button>
-    <span class="muted" id="fixStatus"></span>
-    <table>
-      <thead><tr><th>Dosya</th><th>Boyut</th><th>Formatlar</th><th>İşlemler</th></tr></thead>
-      <tbody id="files"></tbody>
-    </table>
-  </div>
-  <div class="card">
-    <h3>Sırada Bekleyenler (<span id="qcount">0</span>)</h3>
-    <ul id="queue" class="muted"></ul>
-  </div>
-  <div class="card" id="failedCard" style="display:none">
-    <h3>Başarısız Dosyalar</h3>
-    <ul id="failed" class="muted"></ul>
-  </div>
-</div>
-<script>
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fileUrl = p => '/files/' + p.split('/').map(encodeURIComponent).join('/');
-const fileInput = document.getElementById('fileInput');
-const selectedList = document.getElementById('selectedList');
-const uploadBtn = document.getElementById('uploadBtn');
-fileInput.addEventListener('change', () => {
-  const files = Array.from(fileInput.files || []);
-  selectedList.innerHTML = files.map(f => `<li>${esc(f.name)} (${(f.size / (1024*1024)).toFixed(1)} MB)</li>`).join('');
-});
-function uploadOne(f, onProgress) {
-  return new Promise(resolve => {
-    const xhr = new XMLHttpRequest();
-    const fd = new FormData(); fd.append('files', f);
-    xhr.open('POST', '/api/upload');
-    xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(Math.round(e.loaded / e.total * 100)); };
-    xhr.onload = () => { let out = {}; try { out = JSON.parse(xhr.responseText); } catch (_) {}
-      resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, out }); };
-    xhr.onerror = () => resolve({ ok: false, status: 0, out: {} });
-    xhr.send(fd);
-  });
-}
-document.getElementById('uploadForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const files = Array.from(fileInput.files || []);
-  if (!files.length) return;
-  const st = document.getElementById('uploadStatus');
-  uploadBtn.disabled = true;
-  let ok = 0; const errors = [];
-  for (let i = 0; i < files.length; i++) {
-    const f = files[i];
-    const r = await uploadOne(f, pct => { st.innerText = `Yükleniyor (${i + 1}/${files.length}): ${f.name} — %${pct}`; });
-    if (r.ok && r.out.saved && r.out.saved.length) ok += r.out.saved.length;
-    else errors.push(`${f.name}: ${r.status === 413 ? 'dosya çok büyük' : (r.out.message || 'yüklenemedi')}`);
-  }
-  st.innerText = `${ok} dosya kuyruğa eklendi.` + (errors.length ? ' Hata: ' + errors.join(' | ') : '');
-  fileInput.value = ''; selectedList.innerHTML = ''; uploadBtn.disabled = false; refresh();
-});
-async function postAction(url, btn, confirmText) {
-  if (confirmText && !confirm(confirmText)) return;
-  if (btn) btn.disabled = true;
-  try {
-    const res = await fetch(url, { method: 'POST' });
-    const out = await res.json().catch(() => ({}));
-    document.getElementById('fixStatus').innerText = out.message || (res.ok ? 'Tamam' : 'Hata');
-  } catch (err) {
-    document.getElementById('fixStatus').innerText = 'Bağlantı hatası';
-  }
-  if (btn) btn.disabled = false;
-  refresh();
-}
-document.getElementById('fixAllBtn').addEventListener('click', e =>
-  postAction('/api/fix-all', e.target, 'Düzeltme sözlüğü ve temizlik tüm çıktılara uygulansın mı?'));
-document.getElementById('files').addEventListener('click', e => {
-  const b = e.target.closest('button[data-act]'); if (!b) return;
-  const name = b.dataset.name;
-  if (b.dataset.act === 'fix') postAction('/api/fix/' + name.split('/').map(encodeURIComponent).join('/'), b);
-  if (b.dataset.act === 'reprocess') postAction('/api/reprocess/' + name.split('/').map(encodeURIComponent).join('/'), b,
-    'Bu dosya baştan tekrar işlenecek (mevcut TXT/SRT/EPUB silinir). Devam?');
-});
-async function refresh() {
-  try {
-    const res = await fetch('/api/status');
-    const d = await res.json();
-    const statusEl = document.getElementById('status');
-    statusEl.innerText = d.status;
-    const s = d.status.toLowerCase();
-    statusEl.className = 'badge' + (s.includes('hata') ? ' error' : s.includes('beklemede') ? '' : ' success');
-    document.getElementById('meta').innerText = `Model: ${d.model} | Dil: ${d.lang}`;
-    document.getElementById('current').innerText = d.current_file;
-    const bar = document.getElementById('bar');
-    bar.style.width = d.progress + '%'; bar.innerText = d.progress + '%';
-    document.getElementById('timer').innerText = `Geçen süre: ${d.elapsed} sn` + (d.duration ? ` / Video: ${Math.round(d.duration/60)} dk` : '');
-    document.getElementById('qcount').innerText = d.queue.length;
-    document.getElementById('queue').innerHTML = d.queue.map(f => `<li>${esc(f)}</li>`).join('') || '<li>Bekleyen dosya yok</li>';
-    const failed = d.failed || [];
-    document.getElementById('failedCard').style.display = failed.length ? '' : 'none';
-    document.getElementById('failed').innerHTML = failed.map(f => `<li>${esc(f.name)} <span class="err">(${f.count} deneme: ${esc(f.error)})</span></li>`).join('');
-    document.getElementById('files').innerHTML = d.outputs.map(o => `
-      <tr>
-        <td>${esc(o.name)}</td>
-        <td>${o.size} KB</td>
-        <td><span class="format-badge txt">TXT</span>${o.has_srt ? '<span class="format-badge srt">SRT</span>' : ''}${o.has_epub ? '<span class="format-badge epub">EPUB</span>' : ''}</td>
-        <td class="actions"><a class="btn sec" href="${fileUrl(o.txt)}" target="_blank">TXT Oku</a><a class="btn sec" href="${fileUrl(o.txt)}" download>TXT İndir</a>${o.has_srt ? `<a class="btn sec" href="${fileUrl(o.srt)}" download>SRT İndir</a>` : ''}${o.has_epub ? `<a class="btn sec" href="${fileUrl(o.epub)}" download>EPUB İndir</a>` : ''}<button class="btn warn" data-act="fix" data-name="${esc(o.name)}">Düzelt</button><button class="btn danger" data-act="reprocess" data-name="${esc(o.name)}">Tekrar İşle</button></td>
-      </tr>
-    `).join('') || '<tr><td colspan="4" class="muted">Henüz tamamlanan dosya yok</td></tr>';
-  } catch (err) {
-    console.error('Status refresh error:', err);
-  }
-}
-refresh();
-setInterval(refresh, 3000);
-</script>
-</body>
-</html>
-"""
+INDEX_HTML = (Path(__file__).parent / "index.html").read_text(encoding="utf-8")
+ICON_PATH = Path(__file__).parent / "icon.png"
 
 
 @app.route("/")
 def index():
-    return render_template_string(HTML_PAGE)
+    return Response(INDEX_HTML, mimetype="text/html")
+
+
+@app.route("/icon.png")
+def icon():
+    if ICON_PATH.is_file():
+        return send_file(ICON_PATH, mimetype="image/png", max_age=86400)
+    return ("", 404)
 
 
 @app.route("/api/upload", methods=["POST"])
@@ -696,19 +568,49 @@ def api_status():
             rel_txt = txt_file.relative_to(OUTPUT_DIR).as_posix()
             srt_file = txt_file.with_suffix(".srt")
             epub_file = txt_file.with_suffix(".epub")
+            pdf_file = txt_file.with_suffix(".pdf")
             has_srt = srt_file.exists()
             has_epub = epub_file.exists()
+            has_pdf = pdf_file.exists()
+            parent = Path(rel_txt).parent.as_posix()
             outputs.append({
                 "name": rel_txt, "txt": rel_txt,
+                "title": txt_file.stem,
+                "folder": "" if parent == "." else parent,
+                "mtime": int(txt_file.stat().st_mtime),
                 "srt": srt_file.relative_to(OUTPUT_DIR).as_posix() if has_srt else "",
                 "epub": epub_file.relative_to(OUTPUT_DIR).as_posix() if has_epub else "",
-                "has_srt": has_srt, "has_epub": has_epub,
+                "pdf": pdf_file.relative_to(OUTPUT_DIR).as_posix() if has_pdf else "",
+                "has_srt": has_srt, "has_epub": has_epub, "has_pdf": has_pdf,
                 "size": round(txt_file.stat().st_size / 1024, 1),
             })
     with status_lock:
         data = dict(state)
     data["outputs"] = outputs
+    data["server_time"] = time.time()
     return jsonify(data)
+
+
+@app.route("/api/corrections", methods=["GET"])
+def api_corrections_get():
+    try:
+        content = CORRECTIONS_FILE.read_text(encoding="utf-8") if CORRECTIONS_FILE.exists() else ""
+    except OSError as e:
+        return jsonify({"message": f"Okunamadı: {e}"}), 500
+    return jsonify({"content": content, "rules": corrections.rule_count()})
+
+
+@app.route("/api/corrections", methods=["POST"])
+def api_corrections_set():
+    data = request.get_json(silent=True) or {}
+    content = data.get("content")
+    if not isinstance(content, str) or len(content) > 1_000_000:
+        return jsonify({"message": "Geçersiz içerik."}), 400
+    try:
+        CORRECTIONS_FILE.write_text(content.replace("\r\n", "\n"), encoding="utf-8")
+    except OSError as e:
+        return jsonify({"message": f"Kaydedilemedi: {e}"}), 500
+    return jsonify({"message": "Kaydedildi.", "rules": corrections.rule_count()})
 
 
 @app.route("/api/reprocess/<path:filename>", methods=["POST"])
@@ -720,7 +622,7 @@ def api_reprocess(filename):
     source, state_key = find_source_for_output(rel_txt)
     if source is None:
         return jsonify({"success": False, "message": "Kaynak video bulunamadı; çıktılar silinmedi."}), 404
-    for fmt in ("txt", "srt", "epub"):
+    for fmt in ("txt", "srt", "epub", "pdf"):
         p = txt_path.with_suffix(f".{fmt}")
         if p.exists():
             p.unlink()
