@@ -101,6 +101,73 @@ def extract_audio(video_path: Path, wav_path: Path):
     cmd = ["ffmpeg", "-y", "-i", str(video_path), "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1", str(wav_path)]
     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 
+
+def build_epub_from_txt(txt_path: Path, epub_path: Path) -> bool:
+    try:
+        raw_text = txt_path.read_text(encoding="utf-8").strip()
+        if not raw_text:
+            return False
+        lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+        if not lines:
+            return False
+        class _Seg:
+            def __init__(self, start, end, text):
+                self.start = start
+                self.end = end
+                self.text = text
+        segs = []
+        step = 10.0
+        for i, ln in enumerate(lines):
+            segs.append(_Seg(i * step, (i + 1) * step, ln))
+        generator = EPUBGenerator(type('Config', (), {
+            'epub_title_template': os.getenv("EPUB_TITLE_TEMPLATE", "{filename}"),
+            'epub_author': os.getenv("EPUB_AUTHOR", "Video Transcribe"),
+            'epub_language': os.getenv("EPUB_LANGUAGE", "tr"),
+            'epub_add_timestamps': os.getenv("EPUB_ADD_TIMESTAMPS", "true").lower() == "true",
+            'epub_chapter_per_segment': os.getenv("EPUB_CHAPTER_PER_SEGMENT", "true").lower() == "true",
+        })())
+        return generator.generate(segs, txt_path, epub_path, len(segs) * step, os.getenv("EPUB_LANGUAGE", "tr"))
+    except Exception as e:
+        logger.error(f"Fallback EPUB build failed for {txt_path}: {e}")
+        return False
+
+def auto_generate_missing_epubs():
+    if "epub" not in OUTPUT_FORMATS or not OUTPUT_DIR.exists():
+        return
+    processed = load_processed()
+    state_changed = False
+    for txt_file in sorted(OUTPUT_DIR.rglob("*.txt")):
+        if not txt_file.is_file() or txt_file.stat().st_size == 0:
+            continue
+        epub_file = txt_file.with_suffix(".epub")
+        if epub_file.is_file() and epub_file.stat().st_size > 0:
+            continue
+        rel_txt = txt_file.relative_to(OUTPUT_DIR)
+        stem = txt_file.stem
+        # Kaynak medya dosyası varsa doğrudan video/ses üzerinden tam işle
+        source_found = False
+        for source_name, base_dir, out_prefix in [("metube", METUBE_DIR, Path("")), ("manual", MANUAL_DIR, Path("manual"))]:
+            if not base_dir.exists():
+                continue
+            search_dir = base_dir / rel_txt.parent if out_prefix == Path("") else base_dir / (rel_txt.parent.relative_to(out_prefix) if rel_txt.parent != out_prefix else Path("."))
+            if not search_dir.exists():
+                continue
+            for cand in search_dir.iterdir():
+                if cand.is_file() and cand.suffix.lower() in VIDEO_EXTS and cand.stem == stem:
+                    key = f"{source_name}:{cand.relative_to(base_dir).as_posix()}"
+                    if key in processed:
+                        processed.remove(key)
+                        state_changed = True
+                    source_found = True
+                    break
+            if source_found:
+                break
+        if not source_found:
+            logger.info(f"[OTO-EPUB] Kaynak medya bulunamadı, mevcut TXT'den EPUB üretiliyor: {rel_txt.as_posix()}")
+            build_epub_from_txt(txt_file, epub_file)
+    if state_changed:
+        STATE_FILE.write_text("\n".join(sorted(processed)) + ("\n" if processed else ""), encoding="utf-8")
+
 def collect_pending():
     processed = load_processed()
     items = []
@@ -227,6 +294,7 @@ def worker_loop():
     logger.info("[HAZIR] MeTube, yerel klasör ve çoklu web yükleme izleniyor...")
     while True:
         try:
+            auto_generate_missing_epubs()
             pending = collect_pending()
             with status_lock:
                 state["queue"] = [x[3] for x in pending]
