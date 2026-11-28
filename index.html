@@ -306,7 +306,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
   </div>
 </div>
 
-<div class="modal" id="dictModal">
+<div class="modal" id="dictModal" data-sticky>
   <div class="sheet">
     <div class="sheet-head"><h3>Kelime ayarları</h3>
       <button class="btn icon ghost" data-close title="Kapat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -355,10 +355,18 @@ async function api(url, opts = {}) {
 }
 
 /* ---------- Modals ---------- */
-document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => {
-  if (e.target === m || e.target.closest('[data-close]')) m.classList.remove('open');
-}));
-document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal.open').forEach(m => m.classList.remove('open')); });
+document.querySelectorAll('.modal').forEach(m => {
+  // Arka plana tıklayınca kapanır; ama tıklama pencerenin İÇİNDE başladıysa (ör. metin seçerken
+  // fare dışarıda bırakıldıysa) kapanmaz.
+  let downOnBackdrop = false;
+  m.addEventListener('pointerdown', e => { downOnBackdrop = e.target === m; });
+  m.addEventListener('click', e => {
+    // data-sticky pencereler (yazı yazılan) dışarı tıklayınca kapanmaz, sadece ✕ / Vazgeç / Kaydet ile
+    if (e.target.closest('[data-close]') || (e.target === m && downOnBackdrop && !m.hasAttribute('data-sticky'))) m.classList.remove('open');
+    downOnBackdrop = false;
+  });
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal.open:not([data-sticky])').forEach(m => m.classList.remove('open')); });
 
 /* ---------- Upload ---------- */
 const drop = $('#drop'), fileInput = $('#fileInput');
@@ -645,10 +653,19 @@ document.addEventListener('click', async e => {
 
 /* ---------- Corrections ---------- */
 $('#dictBtn').addEventListener('click', async () => {
+  const areas = [$('#dictText'), $('#hotText')];
+  const btns = [$('#dictSave'), $('#dictSaveApply')];
+  // İçerik sunucudan gelene kadar yazmayı kapat; yoksa gelen içerik yazılanın üstüne yazılır.
+  areas.forEach(a => { a.disabled = true; a.value = ''; a.placeholder = 'Yükleniyor…'; });
+  btns.forEach(b => b.disabled = true);
   $('#dictHint').textContent = ''; $('#dictModal').classList.add('open');
   const [r, h] = await Promise.all([api('/api/corrections'), api('/api/hotwords')]);
   $('#dictText').value = r.content || '';
   $('#hotText').value = h.content || '';
+  areas.forEach(a => { a.disabled = false; a.placeholder = ''; });
+  btns.forEach(b => b.disabled = false);
+  if (!r.ok || !h.ok) { btns.forEach(b => b.disabled = true); $('#dictHint').textContent = 'Sunucudan okunamadı, kapatıp tekrar açın'; return; }
+  $('#dictText').focus();
   $('#dictHint').textContent = r.ok ? `${r.rules ?? 0} kural` : 'Okunamadı';
 });
 async function saveDict(applyAll) {
