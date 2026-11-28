@@ -158,6 +158,35 @@ Sonra `docker-compose.yml` içindeki `image:` satırını açın ve `build:` kı
 
 ---
 
+## ✏️ Kelime Hatalarını Düzeltme
+
+Uygulama her yeni transkriptte otomatik olarak:
+- Whisper'ın sessiz bölümlerde uydurduğu kalıp cümleleri siler ("Altyazı M.K.", "Abone olmayı unutmayın" vb.),
+- art arda tekrarlanan cümleleri ve "ve ve ve" gibi kelime tekrarlarını temizler,
+- noktalamadan önceki boşlukları düzeltir,
+- **düzeltme sözlüğünü** uygular.
+
+Düzeltme sözlüğü: `/DATA/AppData/video-transcribe/models/duzeltmeler.txt` (ilk açılışta oluşturulur). ZimaOS dosya yöneticisinden düzenleyebilirsiniz:
+
+```
+yanlış => doğru
+inşallah => inşaallah
+```
+
+Eski dosyalar için arayüzdeki **Düzelt** (tek dosya) veya **Tümünde Kelime Hatalarını Düzelt** butonunu kullanın. Video tekrar işlenmez, sadece metin düzeltilir.
+
+İsteğe bağlı: `WHISPER_INITIAL_PROMPT` ortam değişkeniyle Whisper'a özel isim/terim ipucu verebilirsiniz.
+
+## 🔁 Güncelleme (ZimaOS arayüzü)
+
+`main` dalına yapılan her push, GitHub Actions ile `berzahbey/dedplay-video-text:latest` imajını derleyip Docker Hub'a gönderir. Sonra ZimaOS arayüzünden uygulamayı güncellemeniz yeterli.
+
+İlk kurulumda GitHub → Settings → Secrets and variables → Actions altına iki secret ekleyin:
+- `DOCKERHUB_USERNAME` = `berzahbey`
+- `DOCKERHUB_TOKEN` = Docker Hub → Account Settings → Personal access tokens'tan alınan token (Read & Write)
+
+---
+
 ## 🔄 Tekrar İşleme
 
 Web arayüzünden "Tekrar İşle" butonu ile veya API ile:
@@ -166,7 +195,7 @@ Web arayüzünden "Tekrar İşle" butonu ile veya API ile:
 curl -X POST http://localhost:8049/api/reprocess/dosya_adi.txt
 ```
 
-Bu işlem dosyayı `processed_files.txt` listesinden çıkarır ve bir sonraki tarama döngüsünde tekrar işlenir.
+Bu işlem mevcut TXT/SRT/EPUB çıktılarını siler, dosyayı `processed_files.txt` listesinden çıkarır ve bir sonraki taramada baştan işler. Kaynak video bulunamazsa hiçbir şey silinmez.
 
 ---
 
