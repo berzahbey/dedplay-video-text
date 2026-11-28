@@ -6,6 +6,8 @@ import time
 import threading
 import subprocess
 import logging
+import wave
+import numpy as np
 from pathlib import Path
 from flask import Flask, Response, send_file, send_from_directory, jsonify, request
 from faster_whisper import WhisperModel
@@ -76,9 +78,33 @@ state = {
     "failed": [],
     "current_key": None,
     "skipped_count": 0,
+    "heartbeat": None,     # işçi en son ne zaman ilerleme bildirdi (donma tespiti için)
+    "docs_status": "",     # arka planda eksik EPUB/PDF üretimi (ana kuyruğu bloklamaz)
 }
 # state_key -> {"count": int, "mtime": float, "error": str, "name": str}
-failures = {}
+FAILURES_FILE = Path(os.getenv("FAILURES_FILE", str(MODELS_DIR / "failures.json")))
+INPROGRESS_FILE = Path(os.getenv("INPROGRESS_FILE", str(MODELS_DIR / "in_progress.json")))
+MAX_CRASHES = int(os.getenv("MAX_CRASHES", "2"))
+
+
+def _load_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError, OSError):
+        return default
+
+
+def _save_json(path: Path, data):
+    try:
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except OSError as e:
+        logging.getLogger(__name__).error(f"{path.name} yazılamadı: {e}")
+
+
+# Hata sayaçları diske yazılır: konteyner yeniden başlasa da sıfırlanmaz
+failures = _load_json(FAILURES_FILE, {})
 epub_fallback_attempted = set()
 cancel_requests = set()
 priority_keys = set()  # "tekrar işle" ile sıranın başına alınanlar
@@ -320,11 +346,70 @@ def format_timestamp(seconds: float) -> str:
     return f"{hrs:02d}:{mins:02d}:{secs:02d},{millis:03d}"
 
 
-def extract_audio(video_path: Path, wav_path: Path):
-    cmd = ["ffmpeg", "-nostdin", "-y", "-i", str(video_path), "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1", str(wav_path)]
-    res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    if res.returncode != 0:
-        tail = res.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or ["bilinmeyen hata"]
+CHUNK_SEC = int(os.getenv("CHUNK_SEC", "1200"))  # uzun sesler bu uzunlukta parçalara bölünür (0 = bölme)
+FFMPEG_STALL_SEC = int(os.getenv("FFMPEG_STALL_SEC", "600"))  # bu kadar sn ilerleme yoksa ffmpeg durdurulur
+
+
+def probe_duration(video_path: Path) -> float:
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(video_path)],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
+        ).stdout.decode().strip()
+        return float(out) if out and out != "N/A" else 0.0
+    except Exception:
+        return 0.0
+
+
+def extract_audio(video_path: Path, wav_path: Path, state_key: str = None):
+    """Sesi WAV'a çıkarır. İlerlemeyi arayüze yansıtır, iptal edilebilir, takılırsa durdurulur."""
+    total = probe_duration(video_path)
+    if total:
+        with status_lock:
+            state["duration"] = round(total, 1)
+    cmd = ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-i", str(video_path),
+           "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1", "-progress", "pipe:1", "-nostats", str(wav_path)]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    err_lines = []
+    threading.Thread(target=lambda: err_lines.extend(proc.stderr.read().decode("utf-8", "replace").splitlines()),
+                     daemon=True).start()
+    last_change = [time.time()]
+    out_us = [0]
+
+    def _read_progress():
+        for raw in proc.stdout:
+            line = raw.decode("utf-8", "replace").strip()
+            if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
+                try:
+                    v = int(line.split("=", 1)[1])
+                except ValueError:
+                    continue
+                if v > out_us[0]:
+                    out_us[0] = v
+                    last_change[0] = time.time()
+
+    threading.Thread(target=_read_progress, daemon=True).start()
+    while proc.poll() is None:
+        time.sleep(1)
+        if state_key and state_key in cancel_requests:
+            proc.kill()
+            proc.wait()
+            raise Cancelled()
+        if time.time() - last_change[0] > FFMPEG_STALL_SEC:
+            proc.kill()
+            proc.wait()
+            raise RuntimeError(f"ffmpeg {FFMPEG_STALL_SEC} sn boyunca ilerlemedi (dosya bozuk olabilir)")
+        secs = out_us[0] / 1_000_000
+        with status_lock:
+            if total > 0:
+                pct = min(99, int(secs / total * 100))
+                state["status"] = f"Ses ayrıştırılıyor (ffmpeg) %{pct}"
+            else:
+                state["status"] = f"Ses ayrıştırılıyor (ffmpeg) {int(secs // 60)} dk"
+            state["heartbeat"] = time.time()
+    if proc.returncode != 0:
+        time.sleep(0.2)
+        tail = [l for l in err_lines if l.strip()][-1:] or ["bilinmeyen hata"]
         raise RuntimeError(f"ffmpeg ses çıkaramadı: {tail[0]}")
 
 
@@ -374,8 +459,14 @@ def auto_generate_missing_docs():
     for txt_file in sorted(OUTPUT_DIR.rglob("*.txt")):
         if txt_file in epub_fallback_attempted:
             continue
-        if not txt_file.is_file() or txt_file.stat().st_size == 0:
+        try:
+            st = txt_file.stat()
+        except FileNotFoundError:
             continue
+        if not txt_file.is_file() or st.st_size == 0:
+            continue
+        if time.time() - st.st_mtime < 300:
+            continue  # yeni yazılmış: işçi EPUB/PDF'ini zaten üretiyor olabilir
         missing = [f for f in wanted
                    if not (txt_file.with_suffix(f".{f}").is_file() and txt_file.with_suffix(f".{f}").stat().st_size > 0)]
         if not missing:
@@ -384,11 +475,28 @@ def auto_generate_missing_docs():
         rel = txt_file.relative_to(OUTPUT_DIR).as_posix()
         logger.info(f"[OTO-BELGE] Eksik {', '.join(m.upper() for m in missing)} üretiliyor: {rel}")
         with status_lock:
-            state["status"] = f"Eksik {'/'.join(m.upper() for m in missing)} üretiliyor: {txt_file.stem}"
-        if "epub" in missing:
-            build_epub_from_txt(txt_file, txt_file.with_suffix(".epub"))
-        if "pdf" in missing:
-            build_pdf_from_txt(txt_file, txt_file.with_suffix(".pdf"))
+            state["docs_status"] = f"Eksik {'/'.join(m.upper() for m in missing)} üretiliyor: {txt_file.stem}"
+        try:
+            if "epub" in missing:
+                build_epub_from_txt(txt_file, txt_file.with_suffix(".epub"))
+            if "pdf" in missing:
+                build_pdf_from_txt(txt_file, txt_file.with_suffix(".pdf"))
+        finally:
+            with status_lock:
+                state["docs_status"] = ""
+
+
+def docs_loop():
+    """Eksik EPUB/PDF üretimini ayrı iş parçacığında yapar; transkripsiyon kuyruğu beklemez."""
+    time.sleep(20)
+    while True:
+        try:
+            auto_generate_missing_docs()
+        except Exception as e:
+            logger.error(f"Oto-belge hatası: {e}")
+            with status_lock:
+                state["docs_status"] = ""
+        time.sleep(30)
 
 
 def iter_sources():
@@ -433,7 +541,7 @@ def collect_pending():
                         continue  # dosya değişmedikçe tekrar deneme
                 except FileNotFoundError:
                     continue
-                failures.pop(state_key, None)
+                _drop_failure(state_key)
             display_name = f"[{source_name}] {rel_path.as_posix()}"
             if state_key in requeue:
                 display_name += " (yenileme)"
@@ -495,6 +603,30 @@ def _record_failure(state_key, filepath, display_name, error):
         entry["mtime"] = filepath.stat().st_mtime
     except FileNotFoundError:
         pass
+    _save_json(FAILURES_FILE, failures)
+
+
+def _drop_failure(key):
+    if failures.pop(key, None) is not None:
+        _save_json(FAILURES_FILE, failures)
+
+
+def recover_from_crash():
+    """Önceki çalışma bir dosyanın ortasında çöktüyse (ör. bellek yetmedi) bunu hata sayar.
+    MAX_CRASHES kez çöktüren dosya 'başarısız' listesine alınır, sonsuz döngü olmaz."""
+    marker = _load_json(INPROGRESS_FILE, None)
+    if not marker or not marker.get("key") or marker.get("done"):
+        return
+    key, name = marker["key"], marker.get("name", marker["key"])
+    crashes = int(marker.get("crashes", 0)) + 1
+    logger.warning(f"[ÇÖKME] Önceki çalışma şu dosyada yarıda kaldı ({crashes}. kez): {name}")
+    entry = failures.setdefault(key, {"count": 0, "mtime": 0, "error": "", "name": name})
+    entry["error"] = f"İşlenirken uygulama {crashes} kez çöktü (bellek yetmemiş olabilir)"
+    entry["mtime"] = marker.get("mtime", 0)
+    if crashes >= MAX_CRASHES:
+        entry["count"] = max(entry["count"], MAX_FAILURES)
+    _save_json(FAILURES_FILE, failures)
+    _save_json(INPROGRESS_FILE, {"key": key, "name": name, "crashes": crashes, "mtime": entry["mtime"], "done": True})
 
 
 def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, display_name: str, force: bool = False):
@@ -507,53 +639,98 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
     wav_path = TEMP_DIR / f"work_{os.getpid()}_{threading.get_ident()}.wav"
     with status_lock:
         state["status"] = "Ses ayrıştırılıyor (ffmpeg)..."
+        state["heartbeat"] = start_time
         state["current_file"] = display_name
         state["progress"] = 0
         state["elapsed"] = 0
         state["duration"] = 0
         state["started_at"] = start_time
         state["current_key"] = state_key
+    prev = _load_json(INPROGRESS_FILE, {}) or {}
     try:
-        extract_audio(filepath, wav_path)
-        segments, info = model.transcribe(
-            str(wav_path),
-            language=LANGUAGE,
-            beam_size=BEAM_SIZE,
-            vad_filter=True,
-            vad_parameters=dict(min_silence_duration_ms=VAD_MIN_SILENCE_MS),
-            initial_prompt=INITIAL_PROMPT,
-            hotwords=load_hotwords(),
-            condition_on_previous_text=CONDITION_ON_PREVIOUS,
-            repetition_penalty=REPETITION_PENALTY,
-            no_repeat_ngram_size=NO_REPEAT_NGRAM,
-            word_timestamps=HALLUCINATION_SILENCE > 0,
-            hallucination_silence_threshold=HALLUCINATION_SILENCE or None,
-        )
-        total_dur = round(info.duration, 1) if info.duration else 0
+        src_mtime = filepath.stat().st_mtime
+    except FileNotFoundError:
+        src_mtime = 0
+    _save_json(INPROGRESS_FILE, {"key": state_key, "name": display_name, "mtime": src_mtime,
+                                 "crashes": prev.get("crashes", 0) if prev.get("key") == state_key else 0})
+    try:
+        extract_audio(filepath, wav_path, state_key)
+        if state_key in cancel_requests:
+            raise Cancelled()
+        with wave.open(str(wav_path), "rb") as wf:
+            sr = wf.getframerate()
+            total_frames = wf.getnframes()
+        total_dur = round(total_frames / sr, 1) if sr else 0
+        chunk_frames = int(CHUNK_SEC * sr) if CHUNK_SEC > 0 else total_frames
+        n_chunks = max(1, -(-total_frames // max(1, chunk_frames)))
         with status_lock:
-            state["status"] = "Konuşma algılanıyor..."
             state["duration"] = total_dur
+            state["progress"] = 0
         segments_list = []
-        for seg in segments:
+        info = None
+        hotwords = load_hotwords()
+        # Uzun videolar parça parça işlenir: tüm saatlerce sesi tek seferde belleğe alıp VAD'dan
+        # geçirmek 8 GB sınırını aşıp konteyneri çökertiyor, dosya da sonsuza dek baştan başlıyordu.
+        for ci in range(n_chunks):
             if state_key in cancel_requests:
                 raise Cancelled()
-            segments_list.append(seg)
+            offset = ci * chunk_frames / sr
+            with wave.open(str(wav_path), "rb") as wf:
+                wf.setpos(ci * chunk_frames)
+                raw = wf.readframes(chunk_frames)
+            audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+            del raw
+            if audio.size < sr // 2:
+                continue
+            part = f" (parça {ci + 1}/{n_chunks})" if n_chunks > 1 else ""
             with status_lock:
-                state["status"] = "Metne dönüştürülüyor..."
+                state["status"] = f"Konuşma bölümleri aranıyor{part}..."
+                state["heartbeat"] = time.time()
+            segments, chunk_info = model.transcribe(
+                audio,
+                language=LANGUAGE,
+                beam_size=BEAM_SIZE,
+                vad_filter=True,
+                vad_parameters=dict(min_silence_duration_ms=VAD_MIN_SILENCE_MS),
+                initial_prompt=INITIAL_PROMPT,
+                hotwords=hotwords,
+                condition_on_previous_text=CONDITION_ON_PREVIOUS,
+                repetition_penalty=REPETITION_PENALTY,
+                no_repeat_ngram_size=NO_REPEAT_NGRAM,
+                word_timestamps=HALLUCINATION_SILENCE > 0,
+                hallucination_silence_threshold=HALLUCINATION_SILENCE or None,
+            )
+            info = info or chunk_info
+            for seg in segments:
+                if state_key in cancel_requests:
+                    raise Cancelled()
+                segments_list.append(_Seg(seg.start + offset, seg.end + offset, seg.text))
+                with status_lock:
+                    state["status"] = f"Metne dönüştürülüyor{part}..."
+                    if total_dur > 0:
+                        state["progress"] = min(99, int(((seg.end + offset) / total_dur) * 100))
+                    state["elapsed"] = round(time.time() - start_time, 1)
+                    state["heartbeat"] = time.time()
+            del audio
+            with status_lock:
                 if total_dur > 0:
-                    state["progress"] = min(99, int((seg.end / total_dur) * 100))
-                state["elapsed"] = round(time.time() - start_time, 1)
+                    state["progress"] = min(99, int(min(total_frames, (ci + 1) * chunk_frames) / total_frames * 100))
+        with status_lock:
+            state["status"] = "Dosyalar yazılıyor (TXT/SRT/EPUB/PDF)..."
+            state["heartbeat"] = time.time()
         write_results = write_outputs(segments_list, filepath, out_rel_path, total_dur)
+        invalidate_outputs_cache()
         required = set(OUTPUT_FORMATS)
         successful = {fmt for fmt, ok in write_results.items() if ok}
         if required.issubset(successful):
             mark_processed(state_key)
             remove_requeue([state_key])
             set_meta((out_rel_path.parent / f"{filepath.stem}.txt").as_posix(), model=MODEL_SIZE, at=int(time.time()))
-            failures.pop(state_key, None)
+            _drop_failure(state_key)
             elapsed = round(time.time() - start_time, 1)
-            logger.info(f"[TAMAMLANDI] {display_name} | Dil: {info.language} | Süre: {elapsed} sn | Çıktılar: {', '.join(sorted(successful))}")
+            logger.info(f"[TAMAMLANDI] {display_name} | Dil: {getattr(info, 'language', LANGUAGE)} | Süre: {elapsed} sn | Çıktılar: {', '.join(sorted(successful))}")
             with status_lock:
+                state["status"] = f"Tamamlandı: {filepath.stem}"
                 state["progress"] = 100
                 state["elapsed"] = elapsed
             return True
@@ -577,8 +754,14 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
         return False
     finally:
         cancel_requests.discard(state_key)
+        _save_json(INPROGRESS_FILE, {})  # normal bitti (başarılı/hatalı/iptal): çökme sayılmaz
         with status_lock:
             state["current_key"] = None
+            # bitmiş dosya ekranda "işleniyor" gibi asılı kalmasın
+            state["current_file"] = "-"
+            state["started_at"] = None
+            state["progress"] = 0
+            state["duration"] = 0
         if wav_path.exists():
             try:
                 wav_path.unlink()
@@ -597,18 +780,29 @@ def worker_loop():
     with status_lock:
         state["status"] = f"Model yükleniyor ({MODEL_SIZE})..."
     logger.info(f"[BAŞLATILIYOR] Model yükleniyor: {MODEL_SIZE} ({COMPUTE_TYPE}, {CPU_THREADS} thread)...")
-    try:
-        model = WhisperModel(MODEL_SIZE, device=DEVICE, compute_type=COMPUTE_TYPE,
-                             cpu_threads=CPU_THREADS, download_root=str(MODELS_DIR))
-    except Exception as e:
-        logger.error(f"Model yüklenemedi: {e}")
-        with status_lock:
-            state["status"] = f"Model hatası: {e}"
-        return
+    recover_from_crash()
+    with status_lock:
+        state["failed"] = _failed_list()
+    model, attempt = None, 0
+    while model is None:
+        attempt += 1
+        try:
+            model = WhisperModel(MODEL_SIZE, device=DEVICE, compute_type=COMPUTE_TYPE,
+                                 cpu_threads=CPU_THREADS, download_root=str(MODELS_DIR))
+        except Exception as e:
+            # eskiden burada işçi tamamen duruyordu ve arayüz sonsuza dek bekliyordu
+            logger.error(f"Model yüklenemedi (deneme {attempt}): {e}")
+            with status_lock:
+                state["status"] = f"Model hatası (60 sn sonra tekrar denenecek): {str(e)[:200]}"
+            time.sleep(60)
+            with status_lock:
+                state["status"] = f"Model yükleniyor ({MODEL_SIZE}), deneme {attempt + 1}..."
     logger.info("[HAZIR] MeTube, yerel klasör ve çoklu web yükleme izleniyor...")
+    threading.Thread(target=docs_loop, daemon=True).start()
     while True:
         try:
-            auto_generate_missing_docs()
+            with status_lock:
+                state["heartbeat"] = time.time()
             pending = collect_pending()
             with status_lock:
                 state["queue"] = [{"key": x[1], "name": x[3]} for x in pending]
@@ -639,6 +833,13 @@ def worker_loop():
                     state["queue"] = [q for q in state["queue"] if q["key"] != state_key]
                     state["failed"] = _failed_list()
                 break  # her dosyadan sonra yeniden tara: yeni yüklenen / tekrar işlenen öne geçsin
+            else:
+                if pending:
+                    # sırada dosya var ama hiçbiri hazır değil (indirme/yükleme sürüyor)
+                    with status_lock:
+                        state["status"] = f"Beklemede ({len(pending)} dosya indirmenin bitmesini bekliyor)"
+                        state["current_file"] = "-"
+                        state["started_at"] = None
         except Exception as e:
             logger.error(f"Worker loop error: {e}")
             with status_lock:
@@ -769,14 +970,46 @@ def api_upload():
     return jsonify({"saved": saved, "message": f"{len(saved)} dosya kuyruğa eklendi."})
 
 
-@app.route("/api/status")
-def api_status():
+_outputs_cache = {"at": 0.0, "data": []}
+_outputs_lock = threading.Lock()
+OUTPUTS_CACHE_SEC = float(os.getenv("OUTPUTS_CACHE_SEC", "6"))
+
+
+def invalidate_outputs_cache():
+    _outputs_cache["at"] = 0.0
+
+
+def list_outputs():
+    """Kütüphane listesi. Her 3 sn'lik yoklamada tüm klasörü taramamak için kısa süre önbelleğe alınır;
+    aynı anda gelen istekler tek taramayı paylaşır (eskiden istekler üst üste binip arayüzü donduruyordu)."""
+    if time.time() - _outputs_cache["at"] < OUTPUTS_CACHE_SEC:
+        return _outputs_cache["data"]
+    with _outputs_lock:
+        if time.time() - _outputs_cache["at"] < OUTPUTS_CACHE_SEC:
+            return _outputs_cache["data"]
+        try:
+            data = _build_outputs()
+        except Exception as e:
+            logger.error(f"Çıktı listesi okunamadı: {e}")
+            data = _outputs_cache["data"]
+        _outputs_cache["data"] = data
+        _outputs_cache["at"] = time.time()
+        return data
+
+
+def _build_outputs():
     outputs = []
     requeued_names = set(load_requeue().values())
     meta = _load_meta()
     if OUTPUT_DIR.exists():
-        txts = [p for p in OUTPUT_DIR.rglob("*.txt") if p.is_file()]
-        for txt_file in sorted(txts, key=lambda p: p.stat().st_mtime, reverse=True):
+        txts = []
+        for p in OUTPUT_DIR.rglob("*.txt"):
+            try:
+                if p.is_file():
+                    txts.append((p.stat().st_mtime, p))
+            except OSError:
+                pass
+        for _, txt_file in sorted(txts, key=lambda x: x[0], reverse=True):
             rel_txt = txt_file.relative_to(OUTPUT_DIR).as_posix()
             srt_file = txt_file.with_suffix(".srt")
             epub_file = txt_file.with_suffix(".epub")
@@ -799,9 +1032,23 @@ def api_status():
                 "has_srt": has_srt, "has_epub": has_epub, "has_pdf": has_pdf,
                 "size": round(txt_file.stat().st_size / 1024, 1),
             })
+    return outputs
+
+
+@app.after_request
+def _invalidate_after_change(resp):
+    if request.method == "POST":
+        invalidate_outputs_cache()  # silme/yenileme/düzeltme sonrası liste hemen güncellensin
+    return resp
+
+
+@app.route("/api/status")
+def api_status():
     with status_lock:
         data = dict(state)
-    data["outputs"] = outputs
+        data["queue"] = list(state["queue"])
+        data["failed"] = list(state["failed"])
+    data["outputs"] = list_outputs()
     data["server_time"] = time.time()
     return jsonify(data)
 
@@ -871,7 +1118,7 @@ def api_reprocess(filename):
         src, _, rel = state_key.partition(":")
         q.insert(pos, {"key": state_key, "name": f"[{src}] {rel}"})
         state["queue"] = q
-    failures.pop(state_key, None)
+    _drop_failure(state_key)
     epub_fallback_attempted.discard(txt_path)
     logger.info(f"Reprocessing requested for: {state_key}")
     return jsonify({"success": True, "message": f"{Path(rel_txt).stem} tekrar kuyruğa eklendi."})
@@ -957,7 +1204,7 @@ def api_queue_remove():
         with status_lock:
             if state["current_key"] == key:
                 cancel_requests.add(key)  # şu an işleniyorsa yarıda kes
-        failures.pop(key, None)
+        _drop_failure(key)
         if source == "manual":
             try:
                 path.unlink()
@@ -1007,7 +1254,7 @@ def api_outputs_requeue():
             missing += 1
             continue
         pairs[state_key] = rel_txt
-        failures.pop(state_key, None)
+        _drop_failure(state_key)
     if pairs:
         add_requeue(pairs)
         with status_lock:  # sıra listesinde hemen görünsün (bir sonraki taramayı beklemeden)

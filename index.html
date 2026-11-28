@@ -428,10 +428,15 @@ function renderNow() {
   const err = st.includes('hata');
   $('#hdot').className = 'dot ' + (err ? 'err' : busy ? 'busy' : st.includes('beklemede') ? 'ok' : 'busy');
   $('#hstate').textContent = err ? 'Hata' : busy ? 'İşleniyor' : st.includes('beklemede') ? 'Hazır' : S.status.replace(/\.+$/, '');
-  if (!busy) { $('#idleText').textContent = err ? S.status : (st.includes('beklemede') ? 'Beklemede' : S.status); return; }
+  if (!busy) {
+    const base = st === 'beklemede (yeni dosya bekleniyor)' ? 'Beklemede' : S.status;
+    $('#idleText').textContent = base + (S.docs_status ? ' · ' + S.docs_status : '');
+    return;
+  }
   $('#nowTitle').textContent = S.current_file.replace(/^\[[^\]]+\]\s*/, '');
   $('#cancelBtn').classList.toggle('hidden', !S.current_key);
-  $('#nowPhase').textContent = S.status;
+  const hbAge = S.heartbeat ? (Date.now()/1000 + S.clock_skew - S.heartbeat) : 0;
+  $('#nowPhase').textContent = S.status + (hbAge > 120 ? ` · son ilerleme ${fmtTime(hbAge)} önce` : '');
   const elapsed = S.started_at ? (Date.now()/1000 - S.started_at + S.clock_skew) : S.elapsed;
   const pct = S.progress || 0;
   $('#nowBar').classList.toggle('indet', pct === 0);
@@ -566,8 +571,13 @@ function renderLibrary() {
   $('#lib').innerHTML = rows + (rest > 0 ? `<div class="more-row"><button class="btn" id="moreBtn">${rest} dosya daha göster</button></div>` : '');
 }
 
+let refreshing = false;
 async function refresh() {
-  const r = await api('/api/status');
+  if (refreshing) return;  // önceki istek bitmeden yenisini gönderme (istekler üst üste binmesin)
+  refreshing = true;
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 15000);
+  let r;
+  try { r = await api('/api/status', { signal: ctl.signal }); } finally { clearTimeout(to); refreshing = false; }
   if (!r.ok) { $('#hdot').className = 'dot err'; $('#hstate').textContent = 'Bağlantı yok'; return; }
   r.clock_skew = (r.server_time ? r.server_time - Date.now()/1000 : 0);
   S = r; lastFetch = Date.now();
