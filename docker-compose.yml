@@ -31,7 +31,7 @@ services:
       - EPUB_TITLE_TEMPLATE={filename}
       - EPUB_AUTHOR=Video Transcribe
       - EPUB_LANGUAGE=tr
-      - EPUB_ADD_TIMESTAMPS=true
+      - EPUB_ADD_TIMESTAMPS=false
       - EPUB_CHAPTER_PER_SEGMENT=true
 
       # Flask settings

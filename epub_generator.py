@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 class EPUBGenerator:
-    """Generates EPUB files from whisper transcription segments."""
+    """Generates plain-text EPUB files without chapters or timestamps."""
 
     def __init__(self, config):
         self.config = config
@@ -23,19 +23,19 @@ class EPUBGenerator:
         video_duration: float,
         detected_language: str
     ) -> bool:
-        """Generate EPUB from transcription segments."""
+        """Generate EPUB from transcription segments as a single text flow."""
         try:
             book = epub.EpubBook()
             self._set_metadata(book, video_path, video_duration, detected_language)
             self._add_styles(book)
 
-            chapters = self._create_chapters(book, segments, video_path.stem)
-            if not chapters:
+            doc = self._create_clean_document(book, segments, video_path.stem)
+            if doc is None:
                 logger.error(f"EPUB generation skipped (no text segments): {video_path}")
                 return False
 
-            book.toc = chapters
-            book.spine = ["nav"] + chapters
+            book.toc = [doc]
+            book.spine = ["nav", doc]
             book.add_item(EpubNcx())
             book.add_item(EpubNav())
 
@@ -74,68 +74,15 @@ class EPUBGenerator:
             '  <link rel="stylesheet" type="text/css" href="style.css" />\n'
             "</head>\n"
             "<body>\n"
-            f'  <div class="chapter">\n{body_html}\n  </div>\n'
+            f'  <div class="content">\n{body_html}\n  </div>\n'
             "</body>\n"
             "</html>\n"
         )
 
-    def _create_chapters(self, book: epub.EpubBook, segments: list, base_name: str) -> list:
-        """Create EPUB chapters from segments."""
-        if getattr(self.config, "epub_chapter_per_segment", True):
-            return self._create_segment_chapters(book, segments, base_name)
-        single = self._create_single_chapter(book, segments, base_name)
-        return [single] if single else []
-
-    def _create_segment_chapters(self, book: epub.EpubBook, segments: list, base_name: str) -> list:
-        """Create grouped chapters from segments."""
-        chapters = []
-        chapter_size = 50
-        current_chapter = []
-        valid_segments = []
-
-        for seg in segments:
-            text = (seg.text or "").strip()
-            if text:
-                valid_segments.append((seg.start, seg.end, text))
-
-        total_valid = len(valid_segments)
-        chapter_num = 0
-        for idx, (start, end, text) in enumerate(valid_segments, 1):
-            current_chapter.append((idx, start, end, text))
-            if len(current_chapter) >= chapter_size or idx == total_valid:
-                chapter_num += 1
-                chapter = self._create_chapter_from_segments(book, current_chapter, chapter_num)
-                chapters.append(chapter)
-                book.add_item(chapter)
-                current_chapter = []
-
-        return chapters
-
-    def _create_chapter_from_segments(self, book: epub.EpubBook, segments_data: list, chapter_num: int) -> EpubHtml:
-        """Create a chapter HTML from segment data."""
-        start_time = segments_data[0][1]
-        end_time = segments_data[-1][2]
-        title = f"Bölüm {chapter_num}: {self._format_timestamp(start_time)} - {self._format_timestamp(end_time)}"
-        filename = f"chapter_{chapter_num}.xhtml"
-        lang = getattr(self.config, "epub_language", None) or "tr"
-
-        parts = [f"  <h1>{html.escape(title)}</h1>"]
-        for _, start, _, text in segments_data:
-            escaped_text = html.escape(text)
-            if getattr(self.config, "epub_add_timestamps", True):
-                ts = html.escape(self._format_timestamp(start))
-                parts.append(f'  <p><span class="timestamp">[{ts}]</span> {escaped_text}</p>')
-            else:
-                parts.append(f"  <p>{escaped_text}</p>")
-
-        chapter = EpubHtml(title=title, file_name=filename, lang=lang)
-        chapter.set_content(self._build_xhtml(title, "\n".join(parts), lang).encode("utf-8"))
-        return chapter
-
-    def _create_single_chapter(self, book: epub.EpubBook, segments: list, base_name: str):
-        """Create a single chapter with all segments."""
+    def _create_clean_document(self, book: epub.EpubBook, segments: list, base_name: str):
+        """Create a single document with paragraphs only (no chapters, no timestamps)."""
         title = base_name
-        filename = "chapter_1.xhtml"
+        filename = "content.xhtml"
         lang = getattr(self.config, "epub_language", None) or "tr"
 
         parts = [f"  <h1>{html.escape(title)}</h1>"]
@@ -145,35 +92,28 @@ class EPUBGenerator:
             if not text:
                 continue
             has_any = True
-            escaped_text = html.escape(text)
-            if getattr(self.config, "epub_add_timestamps", True):
-                ts = html.escape(self._format_timestamp(seg.start))
-                parts.append(f'  <p><span class="timestamp">[{ts}]</span> {escaped_text}</p>')
-            else:
-                parts.append(f"  <p>{escaped_text}</p>")
+            parts.append(f"  <p>{html.escape(text)}</p>")
 
         if not has_any:
             return None
 
-        chapter = EpubHtml(title=title, file_name=filename, lang=lang)
-        chapter.set_content(self._build_xhtml(title, "\n".join(parts), lang).encode("utf-8"))
-        book.add_item(chapter)
-        return chapter
+        doc = EpubHtml(title=title, file_name=filename, lang=lang)
+        doc.set_content(self._build_xhtml(title, "\n".join(parts), lang).encode("utf-8"))
+        book.add_item(doc)
+        return doc
 
     def _add_styles(self, book: epub.EpubBook):
-        """Add CSS styles to the EPUB."""
+        """Add clean reading styles."""
         css_content = """body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  line-height: 1.6;
+  line-height: 1.65;
   color: #1a1a1a;
   margin: 0;
   padding: 1em;
 }
-.chapter { max-width: 800px; margin: 0 auto; }
-h1 { color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 0.5em; margin-top: 2em; }
-h1:first-child { margin-top: 0; }
-p { margin: 0.8em 0; text-align: justify; }
-.timestamp { color: #7f8c8d; font-size: 0.85em; font-family: monospace; margin-right: 0.5em; }
+.content { max-width: 800px; margin: 0 auto; }
+h1 { color: #2c3e50; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.4em; margin-bottom: 1.2em; font-size: 1.4em; }
+p { margin: 0.75em 0; text-align: justify; }
 """
         style = EpubItem(
             uid="style_css",
@@ -182,13 +122,6 @@ p { margin: 0.8em 0; text-align: justify; }
             content=css_content.encode("utf-8")
         )
         book.add_item(style)
-
-    def _format_timestamp(self, seconds: float) -> str:
-        """Format seconds as HH:MM:SS."""
-        hrs = int(seconds // 3600)
-        mins = int((seconds % 3600) // 60)
-        secs = int(seconds % 60)
-        return f"{hrs:02d}:{mins:02d}:{secs:02d}"
 
     def _format_duration(self, seconds: float) -> str:
         """Format duration as human readable string."""

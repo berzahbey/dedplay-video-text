@@ -45,7 +45,7 @@ class Config:
     epub_title_template: str = os.getenv("EPUB_TITLE_TEMPLATE", "{filename}")
     epub_author: str = os.getenv("EPUB_AUTHOR", "Video Transcribe")
     epub_language: str = os.getenv("EPUB_LANGUAGE", "tr")
-    epub_add_timestamps: bool = os.getenv("EPUB_ADD_TIMESTAMPS", "true").lower() == "true"
+    epub_add_timestamps: bool = os.getenv("EPUB_ADD_TIMESTAMPS", "false").lower() == "true"
     epub_chapter_per_segment: bool = os.getenv("EPUB_CHAPTER_PER_SEGMENT", "true").lower() == "true"
 
     # Logging

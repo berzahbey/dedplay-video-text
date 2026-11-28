@@ -123,7 +123,7 @@ def build_epub_from_txt(txt_path: Path, epub_path: Path) -> bool:
             'epub_title_template': os.getenv("EPUB_TITLE_TEMPLATE", "{filename}"),
             'epub_author': os.getenv("EPUB_AUTHOR", "Video Transcribe"),
             'epub_language': os.getenv("EPUB_LANGUAGE", "tr"),
-            'epub_add_timestamps': os.getenv("EPUB_ADD_TIMESTAMPS", "true").lower() == "true",
+            'epub_add_timestamps': os.getenv("EPUB_ADD_TIMESTAMPS", "false").lower() == "true",
             'epub_chapter_per_segment': os.getenv("EPUB_CHAPTER_PER_SEGMENT", "true").lower() == "true",
         })())
         return generator.generate(segs, txt_path, epub_path, len(segs) * step, os.getenv("EPUB_LANGUAGE", "tr"))
@@ -202,7 +202,7 @@ def write_outputs(segments, filepath: Path, out_rel_path: Path, video_duration: 
                 'epub_title_template': os.getenv("EPUB_TITLE_TEMPLATE", "{filename}"),
                 'epub_author': os.getenv("EPUB_AUTHOR", "Video Transcribe"),
                 'epub_language': os.getenv("EPUB_LANGUAGE", "tr"),
-                'epub_add_timestamps': os.getenv("EPUB_ADD_TIMESTAMPS", "true").lower() == "true",
+                'epub_add_timestamps': os.getenv("EPUB_ADD_TIMESTAMPS", "false").lower() == "true",
                 'epub_chapter_per_segment': os.getenv("EPUB_CHAPTER_PER_SEGMENT", "true").lower() == "true",
             })())
             success = generator.generate(epub_segments, filepath, out_epub, video_duration, "tr")
