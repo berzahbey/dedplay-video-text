@@ -232,6 +232,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
   <div class="grid">
     <section class="card" id="nowCard">
       <p class="label">Şu an</p>
+      <a id="restartWarn" class="hidden" href="/diag" target="_blank" style="display:block;margin:-4px 0 12px;padding:8px 12px;border-radius:10px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:var(--warn);font-size:13px;text-decoration:none"></a>
       <div id="nowBusy" class="hidden">
         <div class="now-head"><p class="now-title" id="nowTitle">-</p>
           <button class="btn red" id="cancelBtn" title="Bu dosyayı işlemeyi durdur ve kaldır">İptal et</button></div>
@@ -421,6 +422,9 @@ const ALL = ':tumu:'; let modelFilter = ALL;
 const shortModel = m => (m || '').replace(/^large-v3-turbo$/, 'turbo'); let S = null, lastFetch = 0, folder = ALL, query = '';
 function renderNow() {
   if (!S) return;
+  const rw = $('#restartWarn'), nr = S.restarts_last_hour || 0;
+  rw.classList.toggle('hidden', nr < 1);
+  if (nr >= 1) rw.textContent = `⚠ Uygulama son 1 saatte ${nr} kez kendiliğinden yeniden başladı — ayrıntılar için tıklayın (tanılama)`;
   const busy = S.current_file && S.current_file !== '-';
   $('#nowBusy').classList.toggle('hidden', !busy);
   $('#nowIdle').classList.toggle('hidden', busy);

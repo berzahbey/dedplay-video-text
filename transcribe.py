@@ -60,6 +60,15 @@ config.ensure_dirs()
 logging.basicConfig(level=getattr(logging, config.log_level.upper(), logging.INFO), format=config.log_format)
 logger = logging.getLogger(__name__)
 
+# Kalıcı günlük: konteyner yeniden başlasa da son olaylar /models/app.log'da kalır
+try:
+    from logging.handlers import RotatingFileHandler
+    _fh = RotatingFileHandler(str(config.models_dir / "app.log"), maxBytes=2_000_000, backupCount=1, encoding="utf-8")
+    _fh.setFormatter(logging.Formatter(config.log_format))
+    logging.getLogger().addHandler(_fh)
+except Exception as _e:
+    logger.warning(f"Kalıcı günlük açılamadı: {_e}")
+
 corrections = Corrections(CORRECTIONS_FILE)
 corrections.ensure_template()
 
@@ -683,6 +692,9 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
             if audio.size < sr // 2:
                 continue
             part = f" (parça {ci + 1}/{n_chunks})" if n_chunks > 1 else ""
+            mi = mem_info()
+            logger.info(f"[PARÇA {ci + 1}/{n_chunks}] {display_name} · konteyner {mi['container_mb']} MB"
+                        f" · sunucuda boş {mi['server_free_mb']} MB")
             with status_lock:
                 state["status"] = f"Konuşma bölümleri aranıyor{part}..."
                 state["heartbeat"] = time.time()
@@ -1050,6 +1062,8 @@ def api_status():
         data["failed"] = list(state["failed"])
     data["outputs"] = list_outputs()
     data["server_time"] = time.time()
+    hour = time.time() - 3600
+    data["restarts_last_hour"] = max(0, sum(1 for b in _load_json(BOOTS_FILE, []) if b.get("at", 0) > hour) - 1)
     return jsonify(data)
 
 
@@ -1333,8 +1347,138 @@ def api_health():
 def download_file(filename):
     return send_from_directory(OUTPUT_DIR, filename)
 
+# ---------------------------------------------------------------------------
+# Tanılama: yeniden başlama sayısı, çökme öncesi bellek, disk, son günlük satırları
+# ---------------------------------------------------------------------------
+BOOTS_FILE = MODELS_DIR / "boots.json"
+PULSE_FILE = MODELS_DIR / "pulse.json"
+BOOT_TIME = time.time()
+
+
+def _read_int(path):
+    try:
+        v = Path(path).read_text().strip()
+        return None if v == "max" else int(v)
+    except Exception:
+        return None
+
+
+def mem_info():
+    """Konteynerin bellek kullanımı (cgroup v2 / v1) ve sunucunun toplam/boş belleği, MB cinsinden."""
+    mb = lambda b: round(b / 1048576) if b else b
+    cur = _read_int("/sys/fs/cgroup/memory.current") or _read_int("/sys/fs/cgroup/memory/memory.usage_in_bytes")
+    lim = _read_int("/sys/fs/cgroup/memory.max") or _read_int("/sys/fs/cgroup/memory/memory.limit_in_bytes")
+    if lim and lim > 1 << 50:
+        lim = None
+    rss = None
+    try:
+        for ln in Path("/proc/self/status").read_text().splitlines():
+            if ln.startswith("VmRSS:"):
+                rss = int(ln.split()[1]) * 1024
+    except Exception:
+        pass
+    host_total = host_avail = None
+    try:
+        for ln in Path("/proc/meminfo").read_text().splitlines():
+            if ln.startswith("MemTotal:"):
+                host_total = int(ln.split()[1]) * 1024
+            elif ln.startswith("MemAvailable:"):
+                host_avail = int(ln.split()[1]) * 1024
+    except Exception:
+        pass
+    oom = None
+    try:
+        for ln in Path("/sys/fs/cgroup/memory.events").read_text().splitlines():
+            if ln.startswith("oom_kill "):
+                oom = int(ln.split()[1])
+    except Exception:
+        pass
+    return {"app_mb": mb(rss), "container_mb": mb(cur), "limit_mb": mb(lim),
+            "server_total_mb": mb(host_total), "server_free_mb": mb(host_avail), "oom_kills": oom}
+
+
+def pulse_loop():
+    """Her 5 sn'de son durumu diske yazar; uygulama aniden ölürse bir sonraki açılışta neyin içindeyken öldüğü görülür."""
+    while True:
+        try:
+            with status_lock:
+                snap = {"status": state["status"], "file": state["current_file"], "progress": state["progress"]}
+            snap.update(mem_info())
+            snap["at"] = time.time()
+            prev = _load_json(PULSE_FILE, {}) or {}
+            snap["peak_container_mb"] = max(snap.get("container_mb") or 0,
+                                            prev.get("peak_container_mb", 0) if prev.get("boot") == BOOT_TIME else 0)
+            snap["boot"] = BOOT_TIME
+            _save_json(PULSE_FILE, snap)
+        except Exception:
+            pass
+        time.sleep(5)
+
+
+def record_boot():
+    last = _load_json(PULSE_FILE, None)
+    boots = _load_json(BOOTS_FILE, [])
+    entry = {"at": BOOT_TIME}
+    if last and last.get("at"):
+        entry["previous_run"] = {k: last.get(k) for k in ("at", "status", "file", "progress", "container_mb",
+                                                         "peak_container_mb", "limit_mb", "server_free_mb", "oom_kills")}
+        entry["previous_run"]["lived_sec"] = round(last["at"] - (last.get("boot") or last["at"]))
+        logger.warning(f"[YENİDEN BAŞLADI] Önceki çalışma son durumu: {entry['previous_run']}")
+    boots = (boots + [entry])[-30:]
+    _save_json(BOOTS_FILE, boots)
+
+
+def _fmt_t(ts):
+    return time.strftime("%d.%m %H:%M:%S", time.localtime(ts)) if ts else "-"
+
+
+@app.route("/api/diag")
+def api_diag():
+    boots = _load_json(BOOTS_FILE, [])
+    hour = time.time() - 3600
+    disk = {}
+    for name, d in (("temp", TEMP_DIR), ("output", OUTPUT_DIR), ("models", MODELS_DIR)):
+        try:
+            st = os.statvfs(d)
+            disk[name + "_free_gb"] = round(st.f_bavail * st.f_frsize / 1e9, 1)
+        except OSError:
+            pass
+    return jsonify({"uptime_sec": round(time.time() - BOOT_TIME), "restarts_last_hour": sum(1 for b in boots if b["at"] > hour) - 1,
+                    "memory": mem_info(), "disk": disk, "boots": boots[-10:]})
+
+
+@app.route("/diag")
+def diag_page():
+    """Tarayıcıda okunabilir düz metin tanılama sayfası: http://SUNUCU:8049/diag"""
+    d = api_diag().get_json()
+    m = d["memory"]
+    out = ["DEDPLAY VIDEO-TEXT — TANILAMA", "=" * 40,
+           f"Çalışma süresi: {d['uptime_sec'] // 60} dk {d['uptime_sec'] % 60} sn",
+           f"Son 1 saatte yeniden başlama: {max(0, d['restarts_last_hour'])}",
+           f"Bellek: uygulama {m['app_mb']} MB · konteyner {m['container_mb']} / {m['limit_mb'] or 'sınırsız'} MB"
+           f" · sunucuda boş {m['server_free_mb']} / {m['server_total_mb']} MB · OOM sayısı {m['oom_kills']}",
+           f"Disk boş (GB): {d['disk']}", "", "SON AÇILIŞLAR (önceki çalışma kapanmadan hemen önceki durum):"]
+    for b in reversed(d["boots"]):
+        pr = b.get("previous_run")
+        if not pr:
+            out.append(f"  {_fmt_t(b['at'])}  açıldı (önceki kayıt yok)")
+            continue
+        out.append(f"  {_fmt_t(b['at'])}  açıldı · önceki çalışma {pr.get('lived_sec')} sn yaşadı, son nabız {_fmt_t(pr.get('at'))}")
+        out.append(f"      durum: {pr.get('status')} · dosya: {pr.get('file')} · %{pr.get('progress')}")
+        out.append(f"      bellek: {pr.get('container_mb')} MB (zirve {pr.get('peak_container_mb')} MB, sınır {pr.get('limit_mb')})"
+                   f" · sunucuda boş {pr.get('server_free_mb')} MB · OOM {pr.get('oom_kills')}")
+    out += ["", "SON GÜNLÜK SATIRLARI:"]
+    try:
+        lines = (MODELS_DIR / "app.log").read_text(encoding="utf-8", errors="replace").splitlines()[-80:]
+    except OSError:
+        lines = ["(günlük yok)"]
+    out += lines
+    return Response("\n".join(out), mimetype="text/plain; charset=utf-8")
+
 
 if __name__ == "__main__":
+    record_boot()
+    threading.Thread(target=pulse_loop, daemon=True).start()
     t = threading.Thread(target=worker_loop, daemon=True)
     t.start()
     app.run(host=config.host, port=config.port, threaded=True)
