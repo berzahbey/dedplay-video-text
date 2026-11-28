@@ -1,10 +1,7 @@
 services:
   video-transcribe:
     container_name: video-transcribe
-    build:
-      context: .
-      dockerfile: Dockerfile
-    # image: berzahbey/dedplay-video-text:latest  # Uncomment after pushing to Docker Hub
+    image: berzahbey/dedplay-video-text:latest
     environment:
       # Whisper settings
       - WHISPER_MODEL=medium
