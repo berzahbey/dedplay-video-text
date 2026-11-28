@@ -134,8 +134,6 @@ def build_epub_from_txt(txt_path: Path, epub_path: Path) -> bool:
 def auto_generate_missing_epubs():
     if "epub" not in OUTPUT_FORMATS or not OUTPUT_DIR.exists():
         return
-    processed = load_processed()
-    state_changed = False
     for txt_file in sorted(OUTPUT_DIR.rglob("*.txt")):
         if not txt_file.is_file() or txt_file.stat().st_size == 0:
             continue
@@ -143,30 +141,9 @@ def auto_generate_missing_epubs():
         if epub_file.is_file() and epub_file.stat().st_size > 0:
             continue
         rel_txt = txt_file.relative_to(OUTPUT_DIR)
-        stem = txt_file.stem
-        # Kaynak medya dosyası varsa doğrudan video/ses üzerinden tam işle
-        source_found = False
-        for source_name, base_dir, out_prefix in [("metube", METUBE_DIR, Path("")), ("manual", MANUAL_DIR, Path("manual"))]:
-            if not base_dir.exists():
-                continue
-            search_dir = base_dir / rel_txt.parent if out_prefix == Path("") else base_dir / (rel_txt.parent.relative_to(out_prefix) if rel_txt.parent != out_prefix else Path("."))
-            if not search_dir.exists():
-                continue
-            for cand in search_dir.iterdir():
-                if cand.is_file() and cand.suffix.lower() in VIDEO_EXTS and cand.stem == stem:
-                    key = f"{source_name}:{cand.relative_to(base_dir).as_posix()}"
-                    if key in processed:
-                        processed.remove(key)
-                        state_changed = True
-                    source_found = True
-                    break
-            if source_found:
-                break
-        if not source_found:
-            logger.info(f"[OTO-EPUB] Kaynak medya bulunamadı, mevcut TXT'den EPUB üretiliyor: {rel_txt.as_posix()}")
-            build_epub_from_txt(txt_file, epub_file)
-    if state_changed:
-        STATE_FILE.write_text("\n".join(sorted(processed)) + ("\n" if processed else ""), encoding="utf-8")
+        logger.info(f"[OTO-EPUB] Eksik EPUB üretiliyor: {rel_txt.as_posix()}")
+        build_epub_from_txt(txt_file, epub_file)
+
 
 def collect_pending():
     processed = load_processed()

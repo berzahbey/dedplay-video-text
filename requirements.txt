@@ -1,13 +1,4 @@
-# Core dependencies
 faster-whisper>=1.0.0
 flask>=2.3.0
-
-# EPUB generation
 ebooklib>=0.18
-
-# Utilities
 python-dotenv>=1.0.0
-
-# Development (optional)
-# pytest>=7.0.0
-# pytest-cov>=4.0.0
