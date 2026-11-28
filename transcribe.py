@@ -38,6 +38,7 @@ FILE_READY_WAIT = max(5, config.file_ready_wait)
 MAX_FAILURES = int(os.getenv("MAX_FAILURES", "3"))
 INITIAL_PROMPT = os.getenv("WHISPER_INITIAL_PROMPT", "").strip() or None
 CORRECTIONS_FILE = Path(os.getenv("CORRECTIONS_FILE", str(MODELS_DIR / "duzeltmeler.txt")))
+HOTWORDS_FILE = Path(os.getenv("HOTWORDS_FILE", str(MODELS_DIR / "ozel_kelimeler.txt")))
 SKIPPED_FILE = Path(os.getenv("SKIPPED_FILE", str(MODELS_DIR / "skipped_files.txt")))
 # Whisper döngü (aynı cümleyi tekrar tekrar yazma) önleme ayarları
 CONDITION_ON_PREVIOUS = os.getenv("CONDITION_ON_PREVIOUS_TEXT", "false").lower() == "true"
@@ -154,6 +155,22 @@ def clear_skipped():
 
 class Cancelled(Exception):
     pass
+
+
+def load_hotwords():
+    """Whisper'a her pencerede ipucu olarak verilen özel isim/terim listesi."""
+    words = []
+    env = os.getenv("WHISPER_HOTWORDS", "").strip()
+    if env:
+        words.append(env)
+    try:
+        for ln in HOTWORDS_FILE.read_text(encoding="utf-8").splitlines():
+            ln = ln.strip()
+            if ln and not ln.startswith("#"):
+                words.append(ln)
+    except FileNotFoundError:
+        pass
+    return ", ".join(words) or None
 
 
 def output_exists(filepath: Path, out_rel_path: Path) -> bool:
@@ -381,6 +398,7 @@ def process_file(model, filepath: Path, state_key: str, out_rel_path: Path, disp
             vad_filter=True,
             vad_parameters=dict(min_silence_duration_ms=VAD_MIN_SILENCE_MS),
             initial_prompt=INITIAL_PROMPT,
+            hotwords=load_hotwords(),
             condition_on_previous_text=CONDITION_ON_PREVIOUS,
             repetition_penalty=REPETITION_PENALTY,
             no_repeat_ngram_size=NO_REPEAT_NGRAM,
@@ -658,6 +676,28 @@ def api_corrections_get():
     except OSError as e:
         return jsonify({"message": f"Okunamadı: {e}"}), 500
     return jsonify({"content": content, "rules": corrections.rule_count()})
+
+
+@app.route("/api/hotwords", methods=["GET"])
+def api_hotwords_get():
+    try:
+        content = HOTWORDS_FILE.read_text(encoding="utf-8") if HOTWORDS_FILE.exists() else ""
+    except OSError as e:
+        return jsonify({"message": f"Okunamadı: {e}"}), 500
+    return jsonify({"content": content})
+
+
+@app.route("/api/hotwords", methods=["POST"])
+def api_hotwords_set():
+    data = request.get_json(silent=True) or {}
+    content = data.get("content")
+    if not isinstance(content, str) or len(content) > 20_000:
+        return jsonify({"message": "Geçersiz içerik (en fazla 20.000 karakter)."}), 400
+    try:
+        HOTWORDS_FILE.write_text(content.replace("\r\n", "\n"), encoding="utf-8")
+    except OSError as e:
+        return jsonify({"message": f"Kaydedilemedi: {e}"}), 500
+    return jsonify({"message": "Özel kelimeler kaydedildi."})
 
 
 @app.route("/api/corrections", methods=["POST"])

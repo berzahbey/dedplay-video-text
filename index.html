@@ -283,7 +283,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
         <input id="q" type="search" placeholder="Ara…" autocomplete="off">
       </div>
       <button class="btn" id="dictBtn" title="Whisper'ın yanlış yazdığı kelimeleri düzelt">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M6 15l8-8 3 3-8 8H6z"/></svg>Düzeltme sözlüğü</button>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M6 15l8-8 3 3-8 8H6z"/></svg>Kelime ayarları</button>
       <button class="btn" id="fixAllBtn" title="Sözlüğü ve temizliği tüm dosyalara uygula">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 13l4 4L19 7"/></svg>Tümünü düzelt</button>
     </div>
@@ -308,13 +308,19 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
 
 <div class="modal" id="dictModal">
   <div class="sheet">
-    <div class="sheet-head"><h3>Düzeltme sözlüğü</h3>
+    <div class="sheet-head"><h3>Kelime ayarları</h3>
       <button class="btn icon ghost" data-close title="Kapat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <div class="sheet-body">
-      <p style="margin-top:0;color:var(--muted);font-size:.9rem">Her satıra <code>yanlış =&gt; doğru</code> yazın. Tam kelime eşleşir, büyük/küçük harf fark etmez.
+      <p class="label" style="margin-top:0">1 · Özel isimler ve terimler</p>
+      <p style="margin-top:0;color:var(--muted);font-size:.88rem">Whisper'a ipucu olarak verilir; isimleri ve terimleri baştan doğru yazmasını sağlar. Virgülle ya da satır satır yazın
+        (ör. <code>Altay Cem Meriç, DEHB, Ali Şeriati, pomodoro</code>). Sadece <b>yeni işlenen</b> videolara etki eder.</p>
+      <textarea id="hotText" spellcheck="false" style="min-height:90px"></textarea>
+      <p class="label" style="margin-top:18px">2 · Düzeltme sözlüğü</p>
+      <p style="margin-top:0;color:var(--muted);font-size:.88rem">Her satıra <code>yanlış =&gt; doğru</code> yazın. Tam kelime eşleşir, büyük/küçük harf fark etmez.
+        Ekli halleri de düzeltmek için sonuna <code>*</code> koyun: <code>pomodora* =&gt; pomodoro*</code>.
         Yeni dosyalara otomatik uygulanır; eskiler için <b>Tümünü düzelt</b>'e basın. <code>#</code> ile başlayan satırlar yorumdur.</p>
-      <textarea id="dictText" spellcheck="false"></textarea>
+      <textarea id="dictText" spellcheck="false" style="min-height:220px"></textarea>
     </div>
     <div class="sheet-foot"><span class="hint" id="dictHint"></span>
       <button class="btn" data-close>Vazgeç</button>
@@ -640,15 +646,19 @@ document.addEventListener('click', async e => {
 /* ---------- Corrections ---------- */
 $('#dictBtn').addEventListener('click', async () => {
   $('#dictHint').textContent = ''; $('#dictModal').classList.add('open');
-  const r = await api('/api/corrections');
+  const [r, h] = await Promise.all([api('/api/corrections'), api('/api/hotwords')]);
   $('#dictText').value = r.content || '';
+  $('#hotText').value = h.content || '';
   $('#dictHint').textContent = r.ok ? `${r.rules ?? 0} kural` : 'Okunamadı';
 });
 async function saveDict(applyAll) {
+  const h = await api('/api/hotwords', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content: $('#hotText').value }) });
+  if (!h.ok) { toast(h.message || 'Özel kelimeler kaydedilemedi', 'err'); return; }
   const r = await api('/api/corrections', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ content: $('#dictText').value }) });
   if (!r.ok) { toast(r.message || 'Kaydedilemedi', 'err'); return; }
-  toast(`Sözlük kaydedildi (${r.rules} kural)`, 'ok');
+  toast(`Kaydedildi (sözlükte ${r.rules} kural)`, 'ok');
   $('#dictModal').classList.remove('open');
   if (applyAll) fixAll(false);
 }

@@ -9,8 +9,10 @@
        # yorum satırı
        yanlış kelime => doğru kelime
        inşallah => inşaallah
+       pomodora* => pomodoro*     (ekli halleri de: pomodoralar -> pomodorolar)
 
    Eşleşme tam kelime ve büyük/küçük harf duyarsızdır; ilk harfin büyüklüğü korunur.
+   Sonunda * olan kural kelime başını eşler, kelimenin geri kalanını (ekleri) korur.
 """
 import logging
 import re
@@ -35,6 +37,10 @@ _PUNCT_RE = re.compile(r"[^\wçğıöşüâîû ]+", re.IGNORECASE)
 _WORD_REPEAT_RE = re.compile(r"\b(\w+)(?:[\s,]+\1\b){2,}", re.IGNORECASE)
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,.;:!?…])")
 _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
+
+
+def tr_upper(s: str) -> str:
+    return s.replace("i", "İ").replace("ı", "I").upper()
 
 
 def _tr_lower(s: str) -> str:
@@ -76,10 +82,14 @@ class Corrections:
             if not ln or ln.startswith("#") or "=>" not in ln:
                 continue
             wrong, right = (p.strip() for p in ln.split("=>", 1))
+            prefix = wrong.endswith("*")
+            wrong = wrong.rstrip("*").strip()
+            right = right.rstrip("*").strip() if prefix else right
             if not wrong:
                 continue
-            pattern = re.compile(r"(?<!\w)" + re.escape(wrong) + r"(?!\w)", re.IGNORECASE)
-            rules.append((pattern, right))
+            tail = r"(\w*)" if prefix else r"(?!\w)"
+            pattern = re.compile(r"(?<!\w)" + re.escape(wrong) + tail, re.IGNORECASE)
+            rules.append((pattern, right, prefix))
         self._rules, self._mtime = rules, mtime
         logger.info(f"[DÜZELTME] {len(rules)} kural yüklendi: {self.path}")
 
@@ -88,12 +98,13 @@ class Corrections:
             self._load()
             rules = list(self._rules)
 
-        for pattern, right in rules:
-            def repl(m, right=right):
+        for pattern, right, prefix in rules:
+            def repl(m, right=right, prefix=prefix):
                 found = m.group(0)
-                if right and found[:1].isupper():
-                    return right[:1].upper() + right[1:]
-                return right
+                out = right
+                if out and found[:1].isupper():
+                    out = tr_upper(out[:1]) + out[1:]
+                return out + (m.group(1) if prefix else "")
             text = pattern.sub(repl, text)
         return text
 
@@ -182,5 +193,8 @@ def clean_segments(segments, corrections: "Corrections | None" = None):
         if len(n) >= 12 and n in recent:
             continue  # A-B-A-B şeklindeki döngüler
         recent = (recent + [n])[-4:]
+        # Önceki cümle bittiyse (. ! ? …) yeni cümleyi büyük harfle başlat
+        if (not out or out[-1][2][-1:] in ".!?…") and text[:1].islower():
+            text = tr_upper(text[:1]) + text[1:]
         out.append((seg.start, seg.end, text))
     return out

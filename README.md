@@ -170,7 +170,7 @@ Uygulama her yeni transkriptte otomatik olarak:
 - noktalamadan önceki boşlukları düzeltir,
 - **düzeltme sözlüğünü** uygular.
 
-Düzeltme sözlüğünü arayüzdeki **Düzeltme sözlüğü** düğmesinden düzenleyebilirsiniz (dosya: `/DATA/AppData/video-transcribe/models/duzeltmeler.txt`):
+Düzeltme sözlüğünü arayüzdeki **Kelime ayarları** düğmesinden düzenleyebilirsiniz. Aynı pencerede Whisper'a ipucu olarak verilen **özel isimler ve terimler** listesi de var (`models/ozel_kelimeler.txt`); isimlerin baştan doğru yazılmasını sağlar. Sözlükte sonu `*` olan kurallar ekli halleri de düzeltir (`pomodora* => pomodoro*`) (dosya: `/DATA/AppData/video-transcribe/models/duzeltmeler.txt`):
 
 ```
 yanlış => doğru
