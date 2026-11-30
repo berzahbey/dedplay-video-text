@@ -3,251 +3,399 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b1020">
+<meta name="theme-color" content="#0e1117" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f6fa" media="(prefers-color-scheme: light)">
 <title>Dedplay Video-Text</title>
 <link rel="icon" href="/icon.png">
+<script>
+  // Tema: kullanıcı seçimi > sistem ayarı (sayfa boyanmadan önce uygulanır, yanıp sönme olmaz)
+  try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (_) {}
+</script>
 <style>
 :root {
-  --bg: #0b1020; --bg2: #0f1630; --card: rgba(255,255,255,.04); --card-b: rgba(255,255,255,.08);
-  --text: #e8ecf6; --muted: #8e98b3; --dim: #5d6683;
-  --accent: #6ea8ff; --accent2: #8b7bff; --ok: #34d399; --warn: #fbbf24; --err: #f87171;
-  --txt: #60a5fa; --srt: #fbbf24; --epub: #c084fc; --pdf: #f87171;
-  --r: 16px;
+  --bg: #0e1117; --surface: #161b24; --surface2: #1c2230; --raised: #222a3a;
+  --line: rgba(255,255,255,.07); --line2: rgba(255,255,255,.12);
+  --text: #e9ecf3; --muted: #9aa3b5; --dim: #6b7489;
+  --accent: #7c8cff; --accent-2: #a78bfa; --accent-soft: rgba(124,140,255,.14); --on-accent: #fff;
+  --ok: #3ccf91; --ok-soft: rgba(60,207,145,.14);
+  --warn: #f5b942; --warn-soft: rgba(245,185,66,.14);
+  --err: #f87171; --err-soft: rgba(248,113,113,.14);
+  --txt: #60a5fa; --srt: #f5b942; --epub: #c084fc; --pdf: #f87171;
+  --shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px rgba(0,0,0,.25);
+  --shadow-lg: 0 30px 80px rgba(0,0,0,.55);
+  --r: 14px; --r-sm: 10px;
+  color-scheme: dark;
 }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f5f6fa; --surface: #ffffff; --surface2: #f7f8fb; --raised: #ffffff;
+    --line: rgba(15,23,42,.08); --line2: rgba(15,23,42,.14);
+    --text: #141826; --muted: #5d6578; --dim: #8b93a5;
+    --accent: #5b5ff0; --accent-2: #8b5cf6; --accent-soft: rgba(91,95,240,.10);
+    --ok: #14a26b; --ok-soft: rgba(20,162,107,.10); --warn: #c98a06; --warn-soft: rgba(201,138,6,.10);
+    --err: #dc3b3b; --err-soft: rgba(220,59,59,.09);
+    --txt: #2563eb; --srt: #b7791f; --epub: #9333ea; --pdf: #dc2626;
+    --shadow: 0 1px 2px rgba(15,23,42,.05), 0 4px 16px rgba(15,23,42,.05); --shadow-lg: 0 30px 80px rgba(15,23,42,.25);
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f5f6fa; --surface: #ffffff; --surface2: #f7f8fb; --raised: #ffffff;
+  --line: rgba(15,23,42,.08); --line2: rgba(15,23,42,.14);
+  --text: #141826; --muted: #5d6578; --dim: #8b93a5;
+  --accent: #5b5ff0; --accent-2: #8b5cf6; --accent-soft: rgba(91,95,240,.10);
+  --ok: #14a26b; --ok-soft: rgba(20,162,107,.10); --warn: #c98a06; --warn-soft: rgba(201,138,6,.10);
+  --err: #dc3b3b; --err-soft: rgba(220,59,59,.09);
+  --txt: #2563eb; --srt: #b7791f; --epub: #9333ea; --pdf: #dc2626;
+  --shadow: 0 1px 2px rgba(15,23,42,.05), 0 4px 16px rgba(15,23,42,.05); --shadow-lg: 0 30px 80px rgba(15,23,42,.25);
+  color-scheme: light;
+}
+
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body {
-  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-  color: var(--text);
-  background: radial-gradient(1200px 600px at 10% -10%, #1b2a5a 0%, transparent 60%),
-              radial-gradient(900px 500px at 100% 0%, #2a1d55 0%, transparent 55%), var(--bg);
-  background-attachment: fixed; min-height: 100vh;
-  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
-}
-button, input, textarea { font: inherit; color: inherit; }
-.wrap { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; }
+body { font: 15px/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  color: var(--text); background: var(--bg); min-height: 100vh; -webkit-font-smoothing: antialiased;
+  padding-bottom: env(safe-area-inset-bottom); }
+button, input, textarea, select { font: inherit; color: inherit; }
+a { color: inherit; }
+svg { flex: none; }
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+::selection { background: var(--accent-soft); }
 
-/* Header */
-header { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; flex-wrap: wrap; }
-.logo { width: 42px; height: 42px; border-radius: 12px; background: linear-gradient(135deg, var(--accent), var(--accent2));
-  display: grid; place-items: center; box-shadow: 0 8px 24px rgba(110,168,255,.3); flex: none; }
-.logo svg { width: 22px; height: 22px; }
-.brand h1 { font-size: 1.25rem; margin: 0; letter-spacing: -.01em; }
-.brand p { margin: 0; color: var(--muted); font-size: .85rem; }
-.chips { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
-.chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
-  background: var(--card); border: 1px solid var(--card-b); font-size: .8rem; color: var(--muted); }
-.chip b { color: var(--text); font-weight: 600; }
+/* ---------- Top bar ---------- */
+.topbar { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: saturate(160%) blur(14px); -webkit-backdrop-filter: saturate(160%) blur(14px);
+  border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top); }
+.topbar-in { max-width: 1180px; margin: 0 auto; padding: 12px 20px; display: flex; align-items: center; gap: 12px; }
+.logo { width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  display: grid; place-items: center; box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.logo svg { width: 19px; height: 19px; }
+.brand h1 { font-size: 1.02rem; margin: 0; letter-spacing: -.01em; font-weight: 650; }
+.brand p { margin: 0; color: var(--muted); font-size: .76rem; }
+.top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 999px; background: var(--surface);
+  border: 1px solid var(--line); font-size: .78rem; color: var(--muted); white-space: nowrap; }
+.pill b { color: var(--text); font-weight: 600; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
-.dot.ok { background: var(--ok); box-shadow: 0 0 0 3px rgba(52,211,153,.18); }
+.dot.ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 .dot.busy { background: var(--accent); animation: pulse 1.4s infinite; }
-.dot.err { background: var(--err); }
-@keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(110,168,255,.5); } 50% { box-shadow: 0 0 0 6px rgba(110,168,255,0); } }
+.dot.err { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }
+@keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }
+@media (max-width: 640px) { .pill.opt, .brand p { display: none; } .topbar-in { padding: 10px 14px; } }
 
-/* Cards */
-.card { background: var(--card); border: 1px solid var(--card-b); border-radius: var(--r); padding: 20px;
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-.grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; margin-bottom: 16px; }
-@media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
-.label { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; margin: 0 0 10px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 22px 20px 70px; }
+@media (max-width: 640px) { .wrap { padding: 16px 14px 60px; } }
+
+/* ---------- Buttons ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--line2); background: var(--surface);
+  padding: 8px 13px; border-radius: var(--r-sm); cursor: pointer; font-size: .85rem; font-weight: 500; text-decoration: none; color: var(--text);
+  transition: background .15s, border-color .15s, transform .05s; white-space: nowrap; line-height: 1.2; }
+.btn:hover { background: var(--surface2); border-color: color-mix(in srgb, var(--text) 22%, transparent); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn svg { width: 16px; height: 16px; }
+.btn.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+.btn.ghost { background: transparent; border-color: transparent; }
+.btn.ghost:hover { background: var(--surface2); }
+.btn.icon { padding: 7px; }
+.btn.sm { padding: 5px 9px; font-size: .78rem; }
+.btn.red { color: var(--err); background: var(--err-soft); border-color: color-mix(in srgb, var(--err) 30%, transparent); }
+.btn.red:hover { background: color-mix(in srgb, var(--err) 22%, transparent); }
+.badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--on-accent);
+  font-size: .68rem; font-weight: 700; display: inline-grid; place-items: center; }
+.linkbtn { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; font-size: inherit; font-weight: 500; }
+.linkbtn:hover { text-decoration: underline; }
+
+/* ---------- Overview stats ---------- */
+.overview { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+@media (max-width: 760px) { .overview { grid-template-columns: repeat(2, 1fr); } }
+.ov { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; box-shadow: var(--shadow);
+  display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ov .ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.ov .ic svg { width: 18px; height: 18px; }
+.ov.ok .ic { background: var(--ok-soft); color: var(--ok); } .ov.warn .ic { background: var(--warn-soft); color: var(--warn); }
+.ov.err .ic { background: var(--err-soft); color: var(--err); }
+.ov b { display: block; font-size: 1.35rem; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.ov span { color: var(--muted); font-size: .76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+
+/* ---------- Cards ---------- */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; box-shadow: var(--shadow); }
+.grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; margin-bottom: 8px; }
+@media (max-width: 880px) { .grid { grid-template-columns: 1fr; } }
+.label { font-size: .7rem; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); font-weight: 650; margin: 0 0 12px;
+  display: flex; align-items: center; gap: 8px; }
+
+/* Banners */
+.banner { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--r-sm); margin-bottom: 12px; font-size: .85rem;
+  border: 1px solid; text-decoration: none; }
+.banner.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, transparent); color: var(--warn); }
+.banner.info { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--text); }
+.banner.ok { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 35%, transparent); color: var(--text); }
+.banner svg { width: 17px; height: 17px; }
+.banner .grow { flex: 1; min-width: 0; }
+.banner .mini { height: 5px; margin-top: 6px; }
 
 /* Now processing */
-.now-title { font-size: 1.15rem; font-weight: 650; margin: 0 0 4px; word-break: break-word; }
-.now-sub { color: var(--muted); font-size: .85rem; margin-bottom: 16px; min-height: 1.3em; }
-.bar { height: 10px; border-radius: 999px; background: rgba(255,255,255,.06); overflow: hidden; position: relative; }
-.bar > i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .6s ease; }
+.now { display: flex; gap: 20px; align-items: center; }
+.ring { width: 104px; height: 104px; position: relative; flex: none; }
+.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 9; }
+.ring .trk { stroke: var(--surface2); }
+.ring .val { stroke: url(#ringGrad); stroke-linecap: round; transition: stroke-dashoffset .6s ease; }
+.ring .pct { position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.ring.indet svg { animation: spin 1.2s linear infinite; }
+@keyframes spin { to { transform: rotate(270deg); } }
+.now-main { flex: 1; min-width: 0; }
+.now-head { display: flex; align-items: flex-start; gap: 10px; }
+.now-title { font-size: 1.08rem; font-weight: 650; margin: 0 0 3px; word-break: break-word; flex: 1; min-width: 0; line-height: 1.35; }
+.now-sub { color: var(--muted); font-size: .84rem; margin-bottom: 14px; min-height: 1.3em; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { background: var(--surface2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 11px; }
+.stat span { display: block; color: var(--muted); font-size: .7rem; }
+.stat b { font-size: .98rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) { .now { flex-direction: column; align-items: stretch; } .ring { margin: 0 auto; } }
+.idle { display: flex; align-items: center; gap: 14px; padding: 6px 0; }
+.idle .ic { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: var(--ok-soft); color: var(--ok); flex: none; }
+.idle .ic svg { width: 26px; height: 26px; }
+.idle-t { font-weight: 600; font-size: 1.02rem; }
+.idle small { color: var(--muted); }
+.idle.err .ic { background: var(--err-soft); color: var(--err); }
+.idle.err .idle-t { font-size: .95rem; }
+
+.bar { height: 8px; border-radius: 999px; background: var(--surface2); overflow: hidden; position: relative; }
+.bar > i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .5s ease; }
 .bar.indet > i { width: 30% !important; animation: indet 1.4s ease-in-out infinite; }
 @keyframes indet { 0% { left: -30%; } 100% { left: 100%; } }
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 16px; }
-@media (max-width: 520px) { .stats { grid-template-columns: repeat(2, 1fr); } }
-.stat { background: rgba(255,255,255,.03); border: 1px solid var(--card-b); border-radius: 12px; padding: 10px 12px; }
-.stat span { display: block; color: var(--muted); font-size: .72rem; }
-.stat b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
-.idle { display: flex; align-items: center; gap: 12px; color: var(--muted); padding: 8px 0 4px; }
-.idle svg { width: 28px; height: 28px; opacity: .6; flex: none; }
 
 /* Upload */
-.drop { border: 1.5px dashed rgba(255,255,255,.18); border-radius: 14px; padding: 22px 16px; text-align: center;
-  cursor: pointer; transition: .2s; display: block; }
-.drop:hover, .drop.over { border-color: var(--accent); background: rgba(110,168,255,.07); }
-.drop svg { width: 30px; height: 30px; color: var(--accent); }
-.drop strong { display: block; margin: 6px 0 2px; }
+.drop { border: 1.5px dashed var(--line2); border-radius: var(--r); padding: 26px 16px; text-align: center; cursor: pointer;
+  transition: .2s; display: block; background: var(--surface2); }
+.drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop .ic { width: 44px; height: 44px; margin: 0 auto 8px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.drop .ic svg { width: 22px; height: 22px; }
+.drop strong { display: block; margin-bottom: 2px; font-weight: 600; }
 .drop small { color: var(--muted); }
 .drop input { display: none; }
-.uploads { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.uploads { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
 .uploads li { font-size: .82rem; }
-.uploads .row { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.uploads .row { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
 .uploads .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uploads .pct { color: var(--muted); font-variant-numeric: tabular-nums; }
 .uploads .bar { height: 5px; }
-.uploads li.done .bar > i { background: var(--ok); }
-.uploads li.fail .bar > i { background: var(--err); }
+.uploads li.done .bar > i { background: var(--ok); } .uploads li.fail .bar > i { background: var(--err); }
+.uploads li.fail .pct { color: var(--err); }
 
-/* Section header */
+/* Section headers */
 .sec-head { display: flex; align-items: center; gap: 10px; margin: 28px 0 12px; flex-wrap: wrap; }
-.sec-head h2 { font-size: 1.05rem; margin: 0; }
-.count { background: rgba(255,255,255,.08); border-radius: 999px; padding: 1px 9px; font-size: .78rem; color: var(--muted); }
-.sec-head .tools { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
-.search { position: relative; }
-.search input { background: var(--card); border: 1px solid var(--card-b); border-radius: 10px; padding: 8px 12px 8px 34px;
-  width: 230px; outline: none; transition: .2s; }
-.search input:focus { border-color: var(--accent); }
-.search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--muted); }
-@media (max-width: 520px) { .search, .search input { width: 100%; } .sec-head .tools { width: 100%; } }
-
-/* Buttons */
-.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--card-b); background: rgba(255,255,255,.05);
-  padding: 8px 12px; border-radius: 10px; cursor: pointer; font-size: .84rem; text-decoration: none; color: var(--text);
-  transition: .15s; white-space: nowrap; }
-.btn:hover { background: rgba(255,255,255,.1); }
-.btn:disabled { opacity: .5; cursor: progress; }
-.btn svg { width: 15px; height: 15px; }
-.btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent2)); border: 0; color: #fff; }
-.btn.ghost { background: transparent; }
-.btn.icon { padding: 7px; }
-.btn.danger:hover { background: rgba(248,113,113,.15); border-color: rgba(248,113,113,.4); color: #fecaca; }
-
-/* Queue / failed */
-.list { display: grid; gap: 6px; }
-.qitem { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--card);
-  border: 1px solid var(--card-b); font-size: .88rem; }
-.qitem .n { color: var(--dim); font-variant-numeric: tabular-nums; width: 22px; }
-.qitem .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qitem.fail { border-color: rgba(248,113,113,.3); }
-.qitem.fail small { color: #fca5a5; display: block; white-space: normal; }
+.sec-head h2 { font-size: 1.08rem; margin: 0; letter-spacing: -.01em; }
+.count { background: var(--surface2); border: 1px solid var(--line); border-radius: 999px; padding: 0 9px; font-size: .76rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sec-head .tools { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.qsum { color: var(--muted); font-size: .8rem; }
 .qtoggle { margin-left: auto; }
-.cb { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; flex: none; margin: 0; }
-.x { border: 0; background: none; color: var(--dim); cursor: pointer; padding: 4px; border-radius: 6px; display: grid; place-items: center; flex: none; }
-.x:hover { color: #fca5a5; background: rgba(248,113,113,.12); }
-.x svg { width: 15px; height: 15px; }
-.bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 8px; border-radius: 12px;
-  background: rgba(110,168,255,.1); border: 1px solid rgba(110,168,255,.3); font-size: .86rem; }
-.bulk .grow { flex: 1; }
-.btn.red { background: rgba(248,113,113,.15); border-color: rgba(248,113,113,.4); color: #fecaca; }
-.btn.red:hover { background: rgba(248,113,113,.25); }
-.linkbtn { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; font-size: inherit; }
-.now-head { display: flex; align-items: flex-start; gap: 10px; }
-.now-head .now-title { flex: 1; min-width: 0; }
-.qsum { color: var(--muted); font-size: .82rem; }
-.src { font-size: .7rem; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,.07); color: var(--muted); flex: none; }
 
-/* Library (list) */
-.lib { background: var(--card); border: 1px solid var(--card-b); border-radius: 14px; }
-.item { display: grid; grid-template-columns: 22px minmax(0,1fr) 196px 72px 100px 112px; align-items: center; gap: 14px;
-  padding: 10px 14px; border-top: 1px solid var(--card-b); transition: background .15s; }
-.item:first-child { border-top: 0; border-radius: 14px 14px 0 0; }
-.item:last-child { border-radius: 0 0 14px 14px; }
-.item:only-child { border-radius: 14px; }
-.item:hover { background: rgba(255,255,255,.035); }
+/* Lists */
+.list { display: grid; gap: 6px; }
+.qitem { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--r-sm); background: var(--surface);
+  border: 1px solid var(--line); font-size: .86rem; }
+.qitem .n { color: var(--dim); font-variant-numeric: tabular-nums; width: 24px; font-size: .78rem; }
+.qitem .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qitem.fail { border-color: color-mix(in srgb, var(--err) 35%, transparent); background: var(--err-soft); }
+.qitem.fail small { color: var(--err); display: block; white-space: normal; font-size: .76rem; }
+.src { font-size: .68rem; padding: 2px 7px; border-radius: 6px; background: var(--surface2); color: var(--muted); flex: none; border: 1px solid var(--line); }
+.cb { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; flex: none; margin: 0; }
+.x { border: 0; background: none; color: var(--dim); cursor: pointer; padding: 5px; border-radius: 7px; display: grid; place-items: center; flex: none; }
+.x:hover { color: var(--err); background: var(--err-soft); }
+.x svg { width: 15px; height: 15px; }
+.bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 10px; border-radius: var(--r-sm);
+  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); font-size: .85rem; }
+.bulk .grow { flex: 1; }
+.bulk label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+
+/* Library toolbar */
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.search { position: relative; flex: 1; min-width: 200px; max-width: 360px; }
+.search input { width: 100%; background: var(--surface); border: 1px solid var(--line2); border-radius: var(--r-sm); padding: 8px 12px 8px 34px; outline: none; transition: .15s; }
+.search input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--dim); }
+.select { background: var(--surface); border: 1px solid var(--line2); border-radius: var(--r-sm); padding: 8px 10px; outline: none; cursor: pointer; font-size: .85rem; }
+.toolbar .sp { flex: 1; }
+@media (max-width: 640px) { .search { max-width: none; flex-basis: 100%; } .toolbar .sp { display: none; } }
+.filters { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: 0 0 12px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.flabel { color: var(--dim); font-size: .7rem; text-transform: uppercase; letter-spacing: .07em; font-weight: 600; }
+.fchip { border: 1px solid var(--line2); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 4px 11px; font-size: .78rem; cursor: pointer; }
+.fchip:hover { color: var(--text); }
+.fchip.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--text); font-weight: 550; }
+
+/* Library */
+.lib { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); }
+.cols { grid-template-columns: 22px minmax(0,1fr) 190px 74px 104px 116px; }
+.lib-head { display: grid; gap: 14px; padding: 10px 16px; border-bottom: 1px solid var(--line); color: var(--dim); font-size: .7rem;
+  text-transform: uppercase; letter-spacing: .07em; font-weight: 600; align-items: center; background: var(--surface2); border-radius: var(--r) var(--r) 0 0; }
+.lib-head span:nth-child(4), .lib-head span:nth-child(5) { text-align: right; }
+.item { display: grid; align-items: center; gap: 14px; padding: 11px 16px; border-top: 1px solid var(--line); transition: background .12s; }
+.item:first-child { border-top: 0; }
+.item:hover { background: var(--surface2); }
+.item.sel { background: var(--accent-soft); }
 .item .title { font-weight: 550; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .item .title:hover { color: var(--accent); }
-.tag-model { font-size: .64rem; font-weight: 600; padding: 1px 6px; border-radius: 6px; margin-left: 6px; vertical-align: 2px; white-space: nowrap; }
-.tag-model.old { color: #fbbf24; background: rgba(251,191,36,.12); }
-.tag-model.new { color: #34d399; background: rgba(52,211,153,.12); }
-.filters { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: -2px 0 12px; }
-.filters .folder-chips { margin: 0; }
-.flabel { color: var(--dim); font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; }
-.tag-req { font-size: .66rem; font-weight: 600; padding: 1px 6px; border-radius: 6px; margin-left: 6px; vertical-align: 2px;
-  color: #93c5fd; background: rgba(110,168,255,.14); white-space: nowrap; }
 .item .sub { color: var(--dim); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item .fmts { display: flex; gap: 4px; }
+.item .fmts { display: flex; gap: 4px; flex-wrap: wrap; }
 .item .num { color: var(--muted); font-size: .8rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.item .actions { display: flex; gap: 4px; justify-content: flex-end; }
-.lib-head { display: grid; grid-template-columns: 22px minmax(0,1fr) 196px 72px 100px 112px; gap: 14px; padding: 0 14px 6px;
-  color: var(--dim); font-size: .7rem; text-transform: uppercase; letter-spacing: .07em; }
-.lib-head span:nth-child(4), .lib-head span:nth-child(5) { text-align: right; }
-.lib-head { align-items: center; }
-
-@media (max-width: 760px) {
+.item .actions { display: flex; gap: 2px; justify-content: flex-end; }
+.item .actions .btn { border-color: transparent; background: transparent; color: var(--muted); }
+.item .actions .btn:hover { background: var(--surface); color: var(--text); border-color: var(--line2); }
+.tag { font-size: .64rem; font-weight: 650; padding: 1px 6px; border-radius: 6px; margin-left: 7px; vertical-align: 2px; white-space: nowrap; }
+.tag.old { color: var(--warn); background: var(--warn-soft); }
+.tag.new { color: var(--ok); background: var(--ok-soft); }
+.tag.req { color: var(--accent); background: var(--accent-soft); }
+.fmt { font-size: .66rem; font-weight: 700; letter-spacing: .04em; padding: 3px 7px; border-radius: 6px; text-decoration: none; }
+.fmt:hover { filter: brightness(1.15); }
+.fmt.txt { color: var(--txt); background: color-mix(in srgb, var(--txt) 13%, transparent); }
+.fmt.srt { color: var(--srt); background: color-mix(in srgb, var(--srt) 13%, transparent); }
+.fmt.epub { color: var(--epub); background: color-mix(in srgb, var(--epub) 13%, transparent); }
+.fmt.pdf { color: var(--pdf); background: color-mix(in srgb, var(--pdf) 13%, transparent); }
+.more-row { text-align: center; padding: 12px; border-top: 1px solid var(--line); }
+.empty { text-align: center; color: var(--muted); padding: 46px 16px; }
+.empty .ic { width: 52px; height: 52px; margin: 0 auto 10px; border-radius: 14px; display: grid; place-items: center; background: var(--surface2); color: var(--dim); }
+.empty .ic svg { width: 26px; height: 26px; }
+@media (max-width: 780px) {
   .lib-head { display: none; }
-  .item { grid-template-columns: 22px minmax(0,1fr) auto; grid-template-areas: "c t a" ". f f"; row-gap: 6px; }
-  .item .cb { grid-area: c; }
-  .item .tcell { grid-area: t; } .item .actions { grid-area: a; }
-  .item .fmts { grid-area: f; } .item .num { display: none; }
-  .item .title { white-space: normal; }
+  .item.cols { grid-template-columns: 22px minmax(0,1fr) auto; grid-template-areas: "c t a" ". f f"; row-gap: 6px; padding: 12px 14px; }
+  .item .cb { grid-area: c; } .item .tcell { grid-area: t; } .item .actions { grid-area: a; }
+  .item .fmts { grid-area: f; } .item .num { display: none; } .item .title { white-space: normal; }
 }
-.more-row { text-align: center; padding: 10px; border-top: 1px solid var(--card-b); }
-.fmt { font-size: .68rem; font-weight: 700; letter-spacing: .04em; padding: 2px 7px; border-radius: 6px; text-decoration: none; }
-.fmt.txt { color: var(--txt); background: rgba(96,165,250,.12); }
-.fmt.srt { color: var(--srt); background: rgba(251,191,36,.12); }
-.fmt.epub { color: var(--epub); background: rgba(192,132,252,.12); }
-.fmt.pdf { color: var(--pdf); background: rgba(248,113,113,.12); }
-.empty { text-align: center; color: var(--muted); padding: 34px 10px; border: 1px dashed var(--card-b); border-radius: 14px; }
-.folder-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: -2px 0 12px; }
-.fchip { border: 1px solid var(--card-b); background: transparent; color: var(--muted); border-radius: 999px; padding: 4px 11px;
-  font-size: .78rem; cursor: pointer; }
-.fchip.on { background: rgba(110,168,255,.15); border-color: rgba(110,168,255,.5); color: var(--text); }
 
 /* Menu */
 .menu { position: relative; }
-.menu-pop { position: absolute; right: 0; top: calc(100% + 6px); background: #161e3a; border: 1px solid var(--card-b);
-  border-radius: 12px; padding: 6px; min-width: 170px; box-shadow: 0 16px 40px rgba(0,0,0,.45); display: none; z-index: 5; }
-.menu.open .menu-pop { display: block; }
+.menu-pop { position: absolute; right: 0; top: calc(100% + 6px); background: var(--raised); border: 1px solid var(--line2);
+  border-radius: 12px; padding: 6px; min-width: 250px; box-shadow: var(--shadow-lg); display: none; z-index: 6; }
+.menu.open .menu-pop { display: block; animation: pop .12s ease; }
 .menu.up .menu-pop { top: auto; bottom: calc(100% + 6px); }
-.menu-pop a, .menu-pop button { display: flex; width: 100%; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px;
+@keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+.menu-pop a, .menu-pop button { display: flex; width: 100%; gap: 9px; align-items: center; padding: 8px 10px; border-radius: 8px;
   background: none; border: 0; text-align: left; cursor: pointer; text-decoration: none; color: var(--text); font-size: .85rem; }
-.menu-pop a:hover, .menu-pop button:hover { background: rgba(255,255,255,.07); }
-.menu-pop .danger { color: #fca5a5; }
-.menu-pop svg { width: 15px; height: 15px; flex: none; }
-.menu-pop hr { border: 0; border-top: 1px solid var(--card-b); margin: 4px 0; }
+.menu-pop a:hover, .menu-pop button:hover { background: var(--surface2); }
+.menu-pop .danger { color: var(--err); }
+.menu-pop svg { width: 15px; height: 15px; color: var(--muted); }
+.menu-pop .danger svg { color: var(--err); }
+.menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 5px 0; }
 
 /* Modal */
-.modal { position: fixed; inset: 0; background: rgba(3,6,18,.7); display: none; align-items: center; justify-content: center;
-  padding: 20px; z-index: 20; backdrop-filter: blur(4px); }
-.modal.open { display: flex; }
-.sheet { background: #11183a; border: 1px solid var(--card-b); border-radius: 18px; width: min(820px, 100%);
-  max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
-.sheet-head { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--card-b); }
+.modal { position: fixed; inset: 0; background: rgba(5,8,18,.55); display: none; align-items: center; justify-content: center;
+  padding: 20px; z-index: 20; backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); }
+.modal.open { display: flex; animation: fade .15s ease; }
+@keyframes fade { from { opacity: 0; } }
+.sheet { background: var(--raised); border: 1px solid var(--line2); border-radius: 18px; width: min(840px, 100%);
+  max-height: 90vh; display: flex; flex-direction: column; box-shadow: var(--shadow-lg); animation: rise .18s ease; }
+.sheet.wide { width: min(1000px, 100%); }
+@keyframes rise { from { transform: translateY(10px); opacity: .6; } }
+@media (max-width: 640px) { .modal { padding: 0; align-items: flex-end; } .sheet { max-height: 94vh; border-radius: 18px 18px 0 0; } }
+.sheet-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 14px 20px; border-bottom: 1px solid var(--line); }
 .sheet-head h3 { margin: 0; font-size: 1rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sheet-body { padding: 18px; overflow: auto; }
-.reader p { margin: 0 0 .85em; line-height: 1.75; font-size: 1.02rem; color: #dde3f3; }
-.sheet textarea { width: 100%; min-height: 320px; background: rgba(0,0,0,.25); border: 1px solid var(--card-b); border-radius: 12px;
-  padding: 12px; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; outline: none; }
-.sheet textarea:focus { border-color: var(--accent); }
-.sheet-foot { padding: 14px 18px; border-top: 1px solid var(--card-b); display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+.sheet-body { padding: 20px; overflow: auto; }
+.sheet-foot { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 .hint { color: var(--muted); font-size: .8rem; margin-right: auto; }
-code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; font-size: .85em; }
+.sheet textarea { width: 100%; min-height: 300px; background: var(--surface2); border: 1px solid var(--line2); border-radius: 12px;
+  padding: 12px; font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; outline: none; }
+.sheet textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.help { margin: 0 0 10px; color: var(--muted); font-size: .86rem; }
+code { background: var(--surface2); border: 1px solid var(--line); padding: 0 5px; border-radius: 5px; font-size: .84em; }
+
+/* Reader */
+.reader-tools { display: flex; gap: 6px; align-items: center; padding: 10px 16px 10px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.reader-tools .search { max-width: 280px; min-width: 160px; }
+.reader-tools .search input { padding-top: 6px; padding-bottom: 6px; }
+.reader { --rs: 1.02rem; }
+.reader p { margin: 0 auto .95em; max-width: 68ch; line-height: 1.8; font-size: var(--rs); }
+mark { background: color-mix(in srgb, var(--warn) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+mark.cur { background: var(--warn); color: #111; }
+
+/* Suspects */
+.sus-intro { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 14px; }
+.sus-intro .ic { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
+.sus-intro .ic svg { width: 20px; height: 20px; }
+.sus { display: grid; grid-template-columns: 22px minmax(120px, 1fr) minmax(170px, 1.1fr) 2.4fr auto; gap: 12px; align-items: center;
+  padding: 10px 4px; border-top: 1px solid var(--line); }
+.sus:first-child { border-top: 0; }
+.sus .w { font-weight: 600; color: var(--err); word-break: break-word; }
+.sus .w small { display: block; color: var(--dim); font-weight: 400; font-size: .72rem; }
+.sus .r { display: flex; align-items: center; gap: 6px; }
+.sus .r input[type=text] { width: 100%; min-width: 0; background: var(--surface2); border: 1px solid var(--line2); border-radius: 8px; padding: 5px 8px;
+  outline: none; color: var(--ok); font-weight: 600; }
+.sus .r input[type=text]:focus { border-color: var(--accent); }
+.sus .star { font-size: .72rem; color: var(--muted); display: flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+.sus .ex { font-size: .8rem; color: var(--muted); min-width: 0; }
+.sus .ex div { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sus .ex mark { background: var(--err-soft); color: var(--err); font-weight: 600; }
+.sus .ex a { color: var(--dim); font-size: .72rem; text-decoration: none; cursor: pointer; }
+.sus .ex a:hover { color: var(--accent); }
+.sus .acts { display: flex; gap: 4px; }
+.why { font-size: .64rem; padding: 1px 6px; border-radius: 6px; background: var(--surface2); color: var(--muted); border: 1px solid var(--line); margin-left: 6px; font-weight: 500; }
+@media (max-width: 780px) {
+  .sus { grid-template-columns: 22px 1fr auto; grid-template-areas: "c w a" ". r r" ". e e"; row-gap: 8px; }
+  .sus .cb { grid-area: c; } .sus .w { grid-area: w; } .sus .r { grid-area: r; } .sus .ex { grid-area: e; } .sus .acts { grid-area: a; }
+}
 
 /* Toast */
-.toasts { position: fixed; bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: grid; gap: 8px; z-index: 30; width: min(440px, calc(100% - 32px)); }
-.toast { background: #1a2347; border: 1px solid var(--card-b); border-left: 3px solid var(--accent); padding: 10px 14px; border-radius: 10px;
-  box-shadow: 0 10px 30px rgba(0,0,0,.4); font-size: .88rem; animation: tin .25s ease; }
-.toast.ok { border-left-color: var(--ok); } .toast.err { border-left-color: var(--err); }
+.toasts { position: fixed; bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: grid; gap: 8px; z-index: 40; width: min(440px, calc(100% - 32px)); }
+.toast { display: flex; gap: 10px; align-items: center; background: var(--raised); border: 1px solid var(--line2); padding: 11px 14px; border-radius: 12px;
+  box-shadow: var(--shadow-lg); font-size: .87rem; animation: tin .22s ease; }
+.toast::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+.toast.ok::before { background: var(--ok); } .toast.err::before { background: var(--err); }
 @keyframes tin { from { opacity: 0; transform: translateY(8px); } }
-.hidden { display: none !important; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="M17 14l4 2.5-4 2.5z" fill="#fff"/></svg></div>
-    <div class="brand"><h1>Dedplay Video-Text</h1><p>Videodan metne · TXT · PDF · EPUB · SRT</p></div>
-    <div class="chips">
-      <span class="chip"><span class="dot" id="hdot"></span><span id="hstate">Bağlanıyor…</span></span>
-      <span class="chip">Model <b id="model">-</b></span>
-      <span class="chip">Dil <b id="lang">-</b></span>
-    </div>
-  </header>
+<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent-2)"/></linearGradient></defs></svg>
+
+<header class="topbar"><div class="topbar-in">
+  <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="M17 14l4 2.5-4 2.5z" fill="#fff"/></svg></div>
+  <div class="brand"><h1>Dedplay Video-Text</h1><p>Videodan metne · TXT · PDF · EPUB · SRT</p></div>
+  <div class="top-right">
+    <span class="pill"><span class="dot" id="hdot"></span><span id="hstate">Bağlanıyor…</span></span>
+    <span class="pill opt">Model <b id="model">-</b></span>
+    <span class="pill opt">Dil <b id="lang">-</b></span>
+    <a class="btn icon ghost" href="/diag" target="_blank" title="Tanılama"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></a>
+    <button class="btn icon ghost" id="themeBtn" title="Açık / koyu tema"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+  </div>
+</div></header>
+
+<main class="wrap">
+  <div class="overview">
+    <div class="ov"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z"/></svg></div><div><b id="ovLib">–</b><span>Tamamlanan dosya</span></div></div>
+    <div class="ov" id="ovQueueC"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></div><div><b id="ovQueue">–</b><span id="ovQueueL">Sırada bekleyen</span></div></div>
+    <div class="ov" id="ovOldC"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg></div><div><b id="ovOld">–</b><span>Eski modelle işlenmiş</span></div></div>
+    <div class="ov" id="ovSusC"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19h16M6 15l8-8 3 3-8 8H6z"/></svg></div><div><b id="ovSus">–</b><span id="ovSusL">Şüpheli kelime</span></div></div>
+  </div>
+
+  <a id="restartWarn" class="banner warn hidden" href="/diag" target="_blank"></a>
+  <div id="fixBanner" class="banner info hidden">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 13l4 4L19 7"/></svg>
+    <div class="grow"><div id="fixText"></div><div class="bar mini"><i id="fixBar"></i></div></div>
+  </div>
 
   <div class="grid">
     <section class="card" id="nowCard">
       <p class="label">Şu an</p>
-      <a id="restartWarn" class="hidden" href="/diag" target="_blank" style="display:block;margin:-4px 0 12px;padding:8px 12px;border-radius:10px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:var(--warn);font-size:13px;text-decoration:none"></a>
-      <div id="nowBusy" class="hidden">
-        <div class="now-head"><p class="now-title" id="nowTitle">-</p>
-          <button class="btn red" id="cancelBtn" title="Bu dosyayı işlemeyi durdur ve kaldır">İptal et</button></div>
-        <div class="now-sub" id="nowPhase"></div>
-        <div class="bar" id="nowBar"><i></i></div>
-        <div class="stats">
-          <div class="stat"><span>İlerleme</span><b id="sPct">0%</b></div>
-          <div class="stat"><span>Geçen süre</span><b id="sElapsed">0:00</b></div>
-          <div class="stat"><span>Kalan (tahmini)</span><b id="sEta">–</b></div>
-          <div class="stat"><span>Video süresi</span><b id="sDur">–</b></div>
+      <div id="nowBusy" class="now hidden">
+        <div class="ring" id="nowRing"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="42"/><circle class="val" id="ringVal" cx="50" cy="50" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg><div class="pct" id="sPct">0%</div></div>
+        <div class="now-main">
+          <div class="now-head"><p class="now-title" id="nowTitle">-</p>
+            <button class="btn sm red" id="cancelBtn" title="Bu dosyayı işlemeyi durdur ve kaldır">İptal</button></div>
+          <div class="now-sub" id="nowPhase"></div>
+          <div class="stats">
+            <div class="stat"><span>Geçen süre</span><b id="sElapsed">0:00</b></div>
+            <div class="stat"><span>Kalan (tahmini)</span><b id="sEta">–</b></div>
+            <div class="stat"><span>Video süresi</span><b id="sDur">–</b></div>
+          </div>
         </div>
       </div>
       <div id="nowIdle" class="idle">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-        <div><div id="idleText" style="color:var(--text)">Beklemede</div><small>MeTube klasörü ve yüklenen dosyalar izleniyor.</small></div>
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></div>
+        <div><div class="idle-t" id="idleText">Beklemede</div><small>MeTube klasörü ve yüklenen dosyalar izleniyor. Yeni video geldiğinde otomatik başlar.</small></div>
       </div>
     </section>
 
@@ -255,7 +403,7 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
       <p class="label">Dosya yükle</p>
       <label class="drop" id="drop">
         <input type="file" id="fileInput" multiple accept="video/*,audio/*,.mp4,.mkv,.mov,.webm,.avi,.flv,.m4v,.mp3,.wav,.m4a,.ogg,.flac">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></div>
         <strong>Dosyaları sürükle ya da seç</strong>
         <small>Video veya ses · birden fazla dosya seçilebilir</small>
       </label>
@@ -265,20 +413,20 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
 
   <div id="failedWrap" class="hidden">
     <div class="sec-head"><h2>Başarısız</h2><span class="count" id="fcount">0</span>
-      <button class="btn qtoggle" id="failClear">Tümünü kaldır</button></div>
+      <button class="btn sm qtoggle" id="failClear">Tümünü kaldır</button></div>
     <div class="list" id="failed"></div>
   </div>
 
   <div id="queueWrap" class="hidden">
     <div class="sec-head"><h2>Sırada</h2><span class="count" id="qcount">0</span><span class="qsum" id="qsum"></span>
       <span class="qsum" id="skipInfo"></span>
-      <button class="btn qtoggle" id="qToggle">Göster</button></div>
+      <button class="btn sm qtoggle" id="qToggle">Göster</button></div>
     <div id="qBody" class="hidden">
       <div class="bulk">
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" class="cb" id="qAll"> Tümünü seç</label>
+        <label><input type="checkbox" class="cb" id="qAll"> Tümünü seç</label>
         <span class="grow qsum" id="qSel"></span>
-        <button class="btn red" id="qRemoveSel" disabled>Seçilenleri kaldır</button>
-        <button class="btn" id="qRemoveAll">Sıranın tümünü kaldır</button>
+        <button class="btn sm red" id="qRemoveSel" disabled>Seçilenleri kaldır</button>
+        <button class="btn sm" id="qRemoveAll">Sıranın tümünü kaldır</button>
       </div>
       <div class="list" id="queue"></div>
     </div>
@@ -286,36 +434,60 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
 
   <div class="sec-head">
     <h2>Kütüphane</h2><span class="count" id="lcount">0</span>
-    <div class="tools">
-      <div class="search">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input id="q" type="search" placeholder="Ara…" autocomplete="off">
-      </div>
-      <button class="btn" id="dictBtn" title="Whisper'ın yanlış yazdığı kelimeleri düzelt">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M6 15l8-8 3 3-8 8H6z"/></svg>Kelime ayarları</button>
-      <button class="btn" id="fixAllBtn" title="Sözlüğü ve temizliği tüm dosyalara uygula">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 13l4 4L19 7"/></svg>Tümünü düzelt</button>
-    </div>
   </div>
-  <div class="filters"><div class="folder-chips" id="folders"></div><div class="folder-chips" id="models"></div></div>
+  <div class="toolbar">
+    <div class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Dosya ara…" autocomplete="off">
+    </div>
+    <select class="select" id="sortSel" title="Sırala">
+      <option value="new">En yeni</option><option value="old">En eski</option><option value="az">Ada göre (A–Z)</option><option value="size">Boyuta göre</option>
+    </select>
+    <button class="btn" id="selAllBtn" title="Görünen dosyaların tümünü seç (toplu indirme / silme için)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 12l3 3 5-6"/></svg><span>Tümünü seç</span></button>
+    <span class="sp"></span>
+    <button class="btn" id="susBtn" title="Yanlış yazılmış olabilecek kelimeleri bul">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5M8.5 11h5"/></svg>Şüpheli kelimeler <span class="badge hidden" id="susBadge"></span></button>
+    <button class="btn" id="dictBtn" title="Özel isimler ve düzeltme sözlüğü">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19h16M6 15l8-8 3 3-8 8H6z"/></svg>Kelime ayarları</button>
+    <button class="btn" id="fixAllBtn" title="Sözlüğü ve temizliği tüm dosyalara uygula">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 13l4 4L19 7"/></svg>Tümünü düzelt</button>
+  </div>
+  <div class="filters"><div class="chips" id="folders"></div><div class="chips" id="models"></div></div>
   <div class="bulk hidden" id="libBulk"><span class="grow" id="libSel"></span>
-    <button class="btn" id="libSelNone">Seçimi temizle</button>
-    <button class="btn" id="libRequeueSel" title="Güncel modelle yeniden işle; yeni videolardan önce işlenir, eski metin yenisi gelene kadar kalır">↻ Seçilenleri yeniden işle</button>
-    <button class="btn red" id="libDelSel">Seçilenleri sil</button></div>
-  <div class="lib-head" id="libHead"><input type="checkbox" class="cb" id="libAll" title="Görünenlerin tümünü seç"><span>Dosya</span><span>Formatlar</span><span>Boyut</span><span>Tarih</span><span class="acts"></span></div>
-  <div class="lib" id="lib"></div>
-</div>
+    <div class="menu" id="dlMenu">
+      <button class="btn sm primary" id="dlBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>İndir</button>
+      <div class="menu-pop" id="dlPop"></div>
+    </div>
+    <button class="btn sm" id="libSelNone">Seçimi temizle</button>
+    <button class="btn sm" id="libRequeueSel" title="Güncel modelle yeniden işle; yeni videolardan önce işlenir, eski metin yenisi gelene kadar kalır">↻ Seçilenleri yeniden işle</button>
+    <button class="btn sm red" id="libDelSel">Seçilenleri sil</button></div>
+  <div class="lib">
+    <div class="lib-head cols" id="libHead"><input type="checkbox" class="cb" id="libAll" title="Görünenlerin tümünü seç"><span>Dosya</span><span>Formatlar</span><span>Boyut</span><span>Tarih</span><span></span></div>
+    <div id="lib"></div>
+  </div>
+</main>
 
+<!-- Okuyucu -->
 <div class="modal" id="readerModal">
   <div class="sheet">
     <div class="sheet-head"><h3 id="readerTitle"></h3>
-      <button class="btn" id="copyBtn">Kopyala</button>
+      <button class="btn sm" id="copyBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Kopyala</button>
       <button class="btn icon ghost" data-close title="Kapat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="reader-tools">
+      <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="rq" type="search" placeholder="Metinde ara…" autocomplete="off"></div>
+      <span class="qsum" id="rqInfo"></span>
+      <button class="btn icon sm ghost" id="rqPrev" title="Önceki">↑</button><button class="btn icon sm ghost" id="rqNext" title="Sonraki">↓</button>
+      <span style="flex:1"></span>
+      <button class="btn sm ghost" id="fsDown" title="Yazıyı küçült">A−</button><button class="btn sm ghost" id="fsUp" title="Yazıyı büyüt">A+</button>
     </div>
     <div class="sheet-body reader" id="readerBody"></div>
   </div>
 </div>
 
+<!-- Kelime ayarları -->
 <div class="modal" id="dictModal" data-sticky>
   <div class="sheet">
     <div class="sheet-head"><h3>Kelime ayarları</h3>
@@ -323,11 +495,11 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
     </div>
     <div class="sheet-body">
       <p class="label" style="margin-top:0">1 · Özel isimler ve terimler</p>
-      <p style="margin-top:0;color:var(--muted);font-size:.88rem">Whisper'a ipucu olarak verilir; isimleri ve terimleri baştan doğru yazmasını sağlar. Virgülle ya da satır satır yazın
-        (ör. <code>Altay Cem Meriç, DEHB, Ali Şeriati, pomodoro</code>). Sadece <b>yeni işlenen</b> videolara etki eder.</p>
+      <p class="help">Whisper'a ipucu olarak verilir; isimleri ve terimleri baştan doğru yazmasını sağlar. Virgülle ya da satır satır yazın
+        (ör. <code>Altay Cem Meriç, DEHB, Ali Şeriati, pomodoro</code>). <b>Yeni işlenen</b> videolara etki eder; "Şüpheli kelimeler" de bu listeyi kullanır.</p>
       <textarea id="hotText" spellcheck="false" style="min-height:90px"></textarea>
-      <p class="label" style="margin-top:18px">2 · Düzeltme sözlüğü</p>
-      <p style="margin-top:0;color:var(--muted);font-size:.88rem">Her satıra <code>yanlış =&gt; doğru</code> yazın. Tam kelime eşleşir, büyük/küçük harf fark etmez.
+      <p class="label" style="margin-top:20px">2 · Düzeltme sözlüğü</p>
+      <p class="help">Her satıra <code>yanlış =&gt; doğru</code> yazın. Tam kelime eşleşir, büyük/küçük harf fark etmez.
         Ekli halleri de düzeltmek için sonuna <code>*</code> koyun: <code>pomodora* =&gt; pomodoro*</code>.
         Yeni dosyalara otomatik uygulanır; eskiler için <b>Tümünü düzelt</b>'e basın. <code>#</code> ile başlayan satırlar yorumdur.</p>
       <textarea id="dictText" spellcheck="false" style="min-height:220px"></textarea>
@@ -340,6 +512,30 @@ code { background: rgba(255,255,255,.07); padding: 1px 6px; border-radius: 6px; 
   </div>
 </div>
 
+<!-- Şüpheli kelimeler -->
+<div class="modal" id="susModal" data-sticky>
+  <div class="sheet wide">
+    <div class="sheet-head"><h3>Şüpheli kelimeler</h3>
+      <button class="btn sm" id="susScan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>Yeniden tara</button>
+      <button class="btn icon ghost" data-close title="Kapat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <div class="sus-intro"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l1.9 5.8L20 9l-4.9 3.6L16.9 19 12 15.4 7.1 19l1.8-6.4L4 9l6.1-.2z"/></svg></div>
+        <p class="help" style="margin:0">Tüm metinler taranır: <b>özel isimlerinizin</b> hatalı yazılışları ve kütüphanede çok az geçip sık geçen bir kelimeye
+          çok benzeyen kelimeler listelenir. Öneriyi kontrol edin, gerekirse düzeltin, sonra sözlüğe ekleyin. Hiçbir dosya siz onaylamadan değişmez.</p></div>
+      <div id="susStatus"></div>
+      <div class="bulk hidden" id="susBulk">
+        <label><input type="checkbox" class="cb" id="susAll"> Tümünü seç</label>
+        <span class="grow qsum" id="susSel"></span>
+        <button class="btn sm" id="susIgnoreSel" disabled>Seçilenleri yoksay</button>
+        <button class="btn sm primary" id="susAddSel" disabled>Seçilenleri sözlüğe ekle ve uygula</button>
+      </div>
+      <div id="susList"></div>
+    </div>
+  </div>
+</div>
+
+<iframe name="dlFrame" class="hidden"></iframe><form id="dlForm" method="post" action="/api/outputs/download" target="dlFrame" class="hidden"><input name="names"><input name="formats"></form>
 <div class="toasts" id="toasts"></div>
 
 <script>
@@ -351,6 +547,9 @@ const fmtTime = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s/36
   return h ? `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}` : `${m}:${String(x).padStart(2,'0')}`; };
 const fmtSize = kb => kb >= 1024 ? (kb/1024).toFixed(1) + ' MB' : kb.toFixed(1) + ' KB';
 const fmtDate = t => new Date(t*1000).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (_) { return d; } },
+                set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} } };
+const JSONPOST = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 function toast(msg, kind = '') {
   const el = document.createElement('div'); el.className = 'toast ' + kind; el.textContent = msg;
@@ -364,21 +563,27 @@ async function api(url, opts = {}) {
   } catch (e) { return { ok: false, message: 'Sunucuya ulaşılamadı' }; }
 }
 
-/* ---------- Modals ---------- */
+/* ---------- Tema ---------- */
+$('#themeBtn').addEventListener('click', () => {
+  const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  const next = cur === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next; store.set('theme', next);
+});
+
+/* ---------- Pencereler ---------- */
 document.querySelectorAll('.modal').forEach(m => {
-  // Arka plana tıklayınca kapanır; ama tıklama pencerenin İÇİNDE başladıysa (ör. metin seçerken
-  // fare dışarıda bırakıldıysa) kapanmaz.
+  // Arka plana tıklayınca kapanır; ama tıklama pencerenin İÇİNDE başladıysa (metin seçerken) kapanmaz.
   let downOnBackdrop = false;
   m.addEventListener('pointerdown', e => { downOnBackdrop = e.target === m; });
   m.addEventListener('click', e => {
-    // data-sticky pencereler (yazı yazılan) dışarı tıklayınca kapanmaz, sadece ✕ / Vazgeç / Kaydet ile
+    // data-sticky pencereler dışarı tıklayınca kapanmaz, sadece ✕ / Vazgeç / Kaydet ile
     if (e.target.closest('[data-close]') || (e.target === m && downOnBackdrop && !m.hasAttribute('data-sticky'))) m.classList.remove('open');
     downOnBackdrop = false;
   });
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal.open:not([data-sticky])').forEach(m => m.classList.remove('open')); });
 
-/* ---------- Upload ---------- */
+/* ---------- Yükleme ---------- */
 const drop = $('#drop'), fileInput = $('#fileInput');
 ['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
@@ -394,7 +599,7 @@ function uploadOne(f, li) {
     xhr.onload = () => { let out = {}; try { out = JSON.parse(xhr.responseText); } catch (_) {}
       const ok = xhr.status >= 200 && xhr.status < 300 && out.saved && out.saved.length;
       li.classList.add(ok ? 'done' : 'fail'); bar.style.width = '100%';
-      pct.textContent = ok ? 'Sırada' : (xhr.status === 413 ? 'Çok büyük' : (out.message || 'Hata'));
+      pct.textContent = ok ? 'Sıraya alındı' : (xhr.status === 413 ? 'Çok büyük' : (out.message || 'Hata'));
       resolve(ok); };
     xhr.onerror = () => { li.classList.add('fail'); pct.textContent = 'Bağlantı hatası'; resolve(false); };
     xhr.send(fd);
@@ -415,11 +620,15 @@ async function uploadFiles(files) {
   setTimeout(() => items.forEach(([, li]) => li.classList.contains('done') && li.remove()), 6000);
 }
 
-/* ---------- Status ---------- */
-let queueOpen = false; try { queueOpen = localStorage.getItem('queueOpen') === '1'; } catch (_) {}
-let libLimit = 50, lastShown = [];
+/* ---------- Durum ---------- */
+let queueOpen = store.get('queueOpen', '0') === '1';
+let libLimit = 50, lastShown = [], sortBy = store.get('sortBy', 'new');
+$('#sortSel').value = sortBy;
 const ALL = ':tumu:'; let modelFilter = ALL;
-const shortModel = m => (m || '').replace(/^large-v3-turbo$/, 'turbo'); let S = null, lastFetch = 0, folder = ALL, query = '';
+const shortModel = m => (m || '').replace(/^large-v3-turbo$/, 'turbo');
+let S = null, folder = ALL, query = '';
+const RING = 263.9;
+
 function renderNow() {
   if (!S) return;
   const rw = $('#restartWarn'), nr = S.restarts_last_hour || 0;
@@ -432,8 +641,9 @@ function renderNow() {
   const err = st.includes('hata');
   $('#hdot').className = 'dot ' + (err ? 'err' : busy ? 'busy' : st.includes('beklemede') ? 'ok' : 'busy');
   $('#hstate').textContent = err ? 'Hata' : busy ? 'İşleniyor' : st.includes('beklemede') ? 'Hazır' : S.status.replace(/\.+$/, '');
+  $('#nowIdle').classList.toggle('err', err);
   if (!busy) {
-    const base = st === 'beklemede (yeni dosya bekleniyor)' ? 'Beklemede' : S.status;
+    const base = st === 'beklemede (yeni dosya bekleniyor)' ? 'Her şey hazır — yeni dosya bekleniyor' : S.status;
     $('#idleText').textContent = base + (S.docs_status ? ' · ' + S.docs_status : '');
     return;
   }
@@ -443,12 +653,40 @@ function renderNow() {
   $('#nowPhase').textContent = S.status + (hbAge > 120 ? ` · son ilerleme ${fmtTime(hbAge)} önce` : '');
   const elapsed = S.started_at ? (Date.now()/1000 - S.started_at + S.clock_skew) : S.elapsed;
   const pct = S.progress || 0;
-  $('#nowBar').classList.toggle('indet', pct === 0);
-  $('#nowBar > i').style.width = pct + '%';
-  $('#sPct').textContent = pct + '%';
+  $('#nowRing').classList.toggle('indet', pct === 0);
+  $('#ringVal').style.strokeDashoffset = pct === 0 ? RING * .75 : RING * (1 - pct / 100);
+  $('#sPct').textContent = pct === 0 ? '…' : pct + '%';
   $('#sElapsed').textContent = fmtTime(elapsed);
   $('#sDur').textContent = S.duration ? fmtTime(S.duration) : '–';
   $('#sEta').textContent = pct >= 3 && pct < 100 ? fmtTime(elapsed * (100 - pct) / pct) : '–';
+}
+
+let fixWasRunning = false;
+function renderOverview() {
+  const outs = S.outputs || [];
+  const waiting = (S.queue || []).filter(x => x.key !== S.current_key).length;
+  const old = outs.filter(o => o.model && o.model !== S.model).length;
+  $('#ovLib').textContent = outs.length;
+  $('#ovQueue').textContent = waiting + (S.failed || []).length ? waiting : 0;
+  $('#ovQueueL').textContent = (S.failed || []).length ? `Sırada · ${(S.failed || []).length} başarısız` : 'Sırada bekleyen';
+  $('#ovQueueC').className = 'ov ' + ((S.failed || []).length ? 'err' : waiting ? '' : 'ok');
+  $('#ovOld').textContent = old;
+  $('#ovOldC').className = 'ov ' + (old ? 'warn' : 'ok');
+  // Toplu düzeltme ilerlemesi
+  const fp = S.fix_progress, running = fp && !fp.finished;
+  const recent = fp && fp.finished && (Date.now()/1000 + S.clock_skew - fp.finished) < 20;
+  $('#fixBanner').classList.toggle('hidden', !(running || recent));
+  if (running) {
+    $('#fixText').textContent = `Kelime düzeltmeleri uygulanıyor… ${fp.done}/${fp.total} dosya · ${fp.changed} dosya değişti`;
+    $('#fixBar').style.width = (fp.total ? fp.done / fp.total * 100 : 0) + '%';
+    $('#fixBanner').className = 'banner info';
+  } else if (recent) {
+    $('#fixText').textContent = `Toplu düzeltme bitti: ${fp.total} dosya tarandı, ${fp.changed} dosya düzeltildi.`;
+    $('#fixBar').style.width = '100%'; $('#fixBanner').className = 'banner ok';
+  }
+  if (fixWasRunning && !running && fp && fp.finished) { toast(`Toplu düzeltme bitti · ${fp.changed} dosya düzeltildi`, 'ok'); loadSuspects(true); }
+  fixWasRunning = !!running;
+  $('#fixAllBtn').disabled = !!running;
 }
 
 const XICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>';
@@ -495,7 +733,7 @@ function renderFailed() {
 async function removeFromQueue(keys, confirmText) {
   if (!keys.length) return;
   if (confirmText && !confirm(confirmText)) return;
-  const r = await api('/api/queue/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys }) });
+  const r = await api('/api/queue/remove', JSONPOST({ keys }));
   toast(r.message || (r.ok ? 'Kaldırıldı' : 'Hata'), r.ok ? 'ok' : 'err');
   keys.forEach(k => qSelected.delete(k)); qKey = ''; refresh();
 }
@@ -505,6 +743,14 @@ const ICON = {
   dl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
   fix: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 13l4 4L19 7"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  redo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
+};
+const SORTS = {
+  new: (a, b) => b.mtime - a.mtime, old: (a, b) => a.mtime - b.mtime,
+  az: (a, b) => a.title.localeCompare(b.title, 'tr'), size: (a, b) => b.size - a.size,
 };
 let libKey = '';
 function renderLibrary() {
@@ -515,18 +761,20 @@ function renderLibrary() {
   const models = [...new Set(outs.map(o => o.model).filter(Boolean))].sort();
   if (modelFilter !== ALL && !models.includes(modelFilter)) modelFilter = ALL;
   const shown = lastShown = outs.filter(o => (folder === ALL || o.folder === folder) && (modelFilter === ALL || o.model === modelFilter)
-    && (!ql || o.name.toLocaleLowerCase('tr').includes(ql)));
+    && (!ql || o.name.toLocaleLowerCase('tr').includes(ql))).sort(SORTS[sortBy] || SORTS.new);
   const names = new Set(outs.map(o => o.name));
   for (const n of [...libSelected]) if (!names.has(n)) libSelected.delete(n);
   $('#libBulk').classList.toggle('hidden', !libSelected.size);
   $('#libSel').textContent = `${libSelected.size} dosya seçili`;
   $('#libAll').checked = shown.length > 0 && shown.every(o => libSelected.has(o.name));
-  const key = JSON.stringify([shown.map(o => [o.name, o.size, o.mtime, o.has_srt, o.has_epub, o.has_pdf, o.requeued, o.model]), folders, folder, models, modelFilter, [...libSelected]]);
+  $('#selAllBtn span').textContent = $('#libAll').checked ? 'Seçimi kaldır' : 'Tümünü seç';
+  renderDlMenu();
+  const key = JSON.stringify([shown.map(o => [o.name, o.size, o.mtime, o.has_srt, o.has_epub, o.has_pdf, o.requeued, o.model]), folders, folder, models, modelFilter, [...libSelected], libLimit]);
   $('#lcount').textContent = outs.length;
   if (key === libKey) return;  // açık menüleri bozmamak için yalnızca değişince çiz
   libKey = key;
   $('#folders').innerHTML = folders.length > 1
-    ? [[ALL, 'Tümü'], ...folders.map(x => [x, x || 'Kök'])].map(([v, l]) => `<button class="fchip ${v === folder ? 'on' : ''}" data-folder="${esc(v)}">${esc(l)}</button>`).join('')
+    ? `<span class="flabel">Klasör</span>` + [[ALL, 'Tümü'], ...folders.map(x => [x, x || 'Kök'])].map(([v, l]) => `<button class="fchip ${v === folder ? 'on' : ''}" data-folder="${esc(v)}">${esc(l)}</button>`).join('')
     : '';
   const cnt = m => outs.filter(o => o.model === m).length;
   $('#models').innerHTML = models.length > 1
@@ -535,15 +783,15 @@ function renderLibrary() {
     : '';
   if (!shown.length) {
     $('#libHead').classList.add('hidden');
-    $('#lib').innerHTML = `<div class="empty">${outs.length ? 'Aramaya uyan dosya yok.' : 'Henüz tamamlanan dosya yok. Yukarıdan bir video yükleyin.'}</div>`;
+    $('#lib').innerHTML = `<div class="empty"><div class="ic">${ICON.file}</div>${outs.length ? 'Aramaya uyan dosya yok.' : 'Henüz tamamlanan dosya yok. Yukarıdan bir video yükleyin.'}</div>`;
     return;
   }
-  $('#libHead').classList.toggle('hidden', !shown.length);
+  $('#libHead').classList.remove('hidden');
   const rows = shown.slice(0, libLimit).map(o => `
-    <div class="item" data-name="${esc(o.name)}" data-title="${esc(o.title)}">
+    <div class="item cols ${libSelected.has(o.name) ? 'sel' : ''}" data-name="${esc(o.name)}" data-title="${esc(o.title)}">
       <input type="checkbox" class="cb" data-sel ${libSelected.has(o.name) ? 'checked' : ''}>
       <div class="tcell" style="min-width:0">
-        <div class="title" data-act="read" title="${esc(o.title)}">${esc(o.title)}${o.model ? `<span class="tag-model ${o.model === S.model ? 'new' : 'old'}" title="${esc(o.model)} ile işlendi${o.model_known ? '' : ' (tahmini)'}">${esc(shortModel(o.model))}</span>` : ''}${o.requeued ? '<span class="tag-req" title="Yeni modelle yeniden işlenecek">yenilenecek</span>' : ''}</div>
+        <div class="title" data-act="read" title="${esc(o.title)}">${esc(o.title)}${o.model ? `<span class="tag ${o.model === S.model ? 'new' : 'old'}" title="${esc(o.model)} ile işlendi${o.model_known ? '' : ' (tahmini)'}">${esc(shortModel(o.model))}</span>` : ''}${o.requeued ? '<span class="tag req" title="Yeni modelle yeniden işlenecek">yenilenecek</span>' : ''}</div>
         ${o.folder && folders.length > 1 ? `<div class="sub">${esc(o.folder)}</div>` : ''}
       </div>
       <div class="fmts">
@@ -564,9 +812,9 @@ function renderLibrary() {
             ${o.has_pdf ? `<a href="${fileUrl(o.pdf)}" download>${ICON.dl}PDF indir</a>` : ''}
             ${o.has_epub ? `<a href="${fileUrl(o.epub)}" download>${ICON.dl}EPUB indir</a>` : ''}
             ${o.has_srt ? `<a href="${fileUrl(o.srt)}" download>${ICON.dl}SRT altyazı indir</a>` : ''}
-            <hr><button data-act="requeue">↻ Yeni modelle yenile</button>
-            <button data-act="reprocess">⚡ Hemen tekrar işle (sıranın başına)</button>
-            <button class="danger" data-act="delete">✕ Sil</button>
+            <hr><button data-act="requeue">${ICON.redo}Yeni modelle yenile</button>
+            <button data-act="reprocess">${ICON.bolt}Hemen tekrar işle (sıranın başına)</button>
+            <hr><button class="danger" data-act="delete">${ICON.trash}Sil</button>
           </div>
         </div>
       </div>
@@ -577,24 +825,25 @@ function renderLibrary() {
 
 let refreshing = false;
 async function refresh() {
-  if (refreshing) return;  // önceki istek bitmeden yenisini gönderme (istekler üst üste binmesin)
+  if (refreshing) return;  // önceki istek bitmeden yenisini gönderme
   refreshing = true;
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 15000);
   let r;
   try { r = await api('/api/status', { signal: ctl.signal }); } finally { clearTimeout(to); refreshing = false; }
   if (!r.ok) { $('#hdot').className = 'dot err'; $('#hstate').textContent = 'Bağlantı yok'; return; }
   r.clock_skew = (r.server_time ? r.server_time - Date.now()/1000 : 0);
-  S = r; lastFetch = Date.now();
-  $('#model').textContent = r.model; $('#lang').textContent = r.lang;
-  renderNow(); renderLists(); renderLibrary();
+  S = r;
+  $('#model').textContent = shortModel(r.model); $('#lang').textContent = r.lang;
+  renderNow(); renderOverview(); renderLists(); renderLibrary();
 }
 setInterval(renderNow, 1000);
 setInterval(refresh, 3000);
 refresh();
 
-/* ---------- Library interactions ---------- */
+/* ---------- Kütüphane etkileşimleri ---------- */
 $('#q').addEventListener('input', e => { query = e.target.value.trim(); libLimit = 50; libKey = ''; renderLibrary(); });
-$('#qToggle').addEventListener('click', () => { queueOpen = !queueOpen; try { localStorage.setItem('queueOpen', queueOpen ? '1' : '0'); } catch (_) {} renderLists(); });
+$('#sortSel').addEventListener('change', e => { sortBy = e.target.value; store.set('sortBy', sortBy); libKey = ''; renderLibrary(); });
+$('#qToggle').addEventListener('click', () => { queueOpen = !queueOpen; store.set('queueOpen', queueOpen ? '1' : '0'); renderLists(); });
 $('#models').addEventListener('click', e => { const b = e.target.closest('[data-model]'); if (!b) return; modelFilter = b.dataset.model; libLimit = 50; libKey = ''; renderLibrary(); });
 $('#folders').addEventListener('click', e => { const b = e.target.closest('[data-folder]'); if (!b) return; folder = b.dataset.folder; libLimit = 50; libKey = ''; renderLibrary(); });
 document.addEventListener('click', e => { if (!e.target.closest('.menu')) document.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open')); });
@@ -608,16 +857,13 @@ $('#lib').addEventListener('click', async e => {
   const act = b.dataset.act;
   if (act === 'menu') { const m = b.closest('.menu'); const was = m.classList.contains('open');
     document.querySelectorAll('.menu.open').forEach(x => x.classList.remove('open'));
-    if (!was) { m.classList.toggle('up', b.getBoundingClientRect().bottom > innerHeight - 230); m.classList.add('open'); } return; }
+    if (!was) { m.classList.toggle('up', b.getBoundingClientRect().bottom > innerHeight - 250); m.classList.add('open'); } return; }
   if (act === 'read') return openReader(name, title);
   if (act === 'fix') {
     b.disabled = true; const r = await api('/api/fix/' + enc(name), { method: 'POST' }); b.disabled = false;
     toast(r.message || (r.ok ? 'Tamam' : 'Hata'), r.ok ? 'ok' : 'err'); libKey = ''; refresh(); return;
   }
-  if (act === 'requeue') {
-    b.closest('.menu').classList.remove('open');
-    return requeueOutputs([name]);
-  }
+  if (act === 'requeue') { b.closest('.menu').classList.remove('open'); return requeueOutputs([name]); }
   if (act === 'delete') {
     b.closest('.menu').classList.remove('open');
     return deleteOutputs([name], `"${title}" silinsin mi? (TXT, PDF, EPUB, SRT birlikte silinir; video tekrar işlenmez.)`);
@@ -630,9 +876,43 @@ $('#lib').addEventListener('click', async e => {
   }
 });
 
-let readerText = '';
-async function openReader(name, title) {
-  $('#readerTitle').textContent = title; $('#readerBody').innerHTML = '<p style="color:var(--muted)">Yükleniyor…</p>';
+/* ---------- Okuyucu ---------- */
+let readerText = '', rMarks = [], rIdx = 0;
+let readerSize = parseFloat(store.get('readerSize', '1.02')) || 1.02;
+const applySize = () => { $('#readerBody').style.setProperty('--rs', readerSize + 'rem'); store.set('readerSize', readerSize); };
+applySize();
+$('#fsUp').addEventListener('click', () => { readerSize = Math.min(1.6, readerSize + .08); applySize(); });
+$('#fsDown').addEventListener('click', () => { readerSize = Math.max(.8, readerSize - .08); applySize(); });
+let readerParas = [];
+function drawReader(term = '') {
+  const t = term.trim();
+  let html;
+  if (!t) html = readerParas.map(p => `<p>${esc(p)}</p>`).join('');
+  else {
+    const re = new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    html = readerParas.map(p => `<p>${esc(p).replace(new RegExp(esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`)}</p>`).join('');
+  }
+  $('#readerBody').innerHTML = html || '<p class="muted">Boş dosya</p>';
+  rMarks = [...$('#readerBody').querySelectorAll('mark')]; rIdx = 0;
+  $('#rqInfo').textContent = t ? (rMarks.length ? `1/${rMarks.length}` : 'bulunamadı') : '';
+  if (rMarks.length) goMark(0);
+}
+function goMark(i) {
+  if (!rMarks.length) return;
+  rMarks[rIdx]?.classList.remove('cur');
+  rIdx = (i + rMarks.length) % rMarks.length;
+  rMarks[rIdx].classList.add('cur'); rMarks[rIdx].scrollIntoView({ block: 'center' });
+  $('#rqInfo').textContent = `${rIdx + 1}/${rMarks.length}`;
+}
+let rqTimer;
+$('#rq').addEventListener('input', e => { clearTimeout(rqTimer); rqTimer = setTimeout(() => drawReader(e.target.value), 200); });
+$('#rq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); goMark(rIdx + (e.shiftKey ? -1 : 1)); } });
+$('#rqNext').addEventListener('click', () => goMark(rIdx + 1));
+$('#rqPrev').addEventListener('click', () => goMark(rIdx - 1));
+
+async function openReader(name, title, find = '') {
+  $('#readerTitle').textContent = title; $('#readerBody').innerHTML = '<p class="muted">Yükleniyor…</p>';
+  $('#rq').value = find; $('#rqInfo').textContent = '';
   $('#readerModal').classList.add('open');
   try {
     const res = await fetch(fileUrl(name)); readerText = await res.text();
@@ -641,8 +921,9 @@ async function openReader(name, title) {
       buf = buf ? buf + ' ' + t : t;
       if (buf.length >= 650 && /[.!?…]$/.test(buf)) { paras.push(buf); buf = ''; } }
     if (buf) paras.push(buf);
-    $('#readerBody').innerHTML = paras.map(p => `<p>${esc(p)}</p>`).join('') || '<p style="color:var(--muted)">Boş dosya</p>';
-    $('#readerBody').scrollTop = 0;
+    readerParas = paras;
+    drawReader(find);
+    if (!find) $('#readerBody').scrollTop = 0;
   } catch (_) { $('#readerBody').innerHTML = '<p style="color:var(--err)">Dosya okunamadı</p>'; }
 }
 $('#copyBtn').addEventListener('click', async () => {
@@ -650,23 +931,55 @@ $('#copyBtn').addEventListener('click', async () => {
   catch (_) { const r = document.createRange(); r.selectNodeContents($('#readerBody')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('Metni seçtim, kopyalayabilirsiniz'); }
 });
 
-/* ---------- Delete / remove ---------- */
+/* ---------- Silme / kaldırma ---------- */
 async function deleteOutputs(names, confirmText) {
   if (!names.length || !confirm(confirmText)) return;
-  const r = await api('/api/outputs/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names }) });
+  const r = await api('/api/outputs/delete', JSONPOST({ names }));
   toast(r.message || (r.ok ? 'Silindi' : 'Hata'), r.ok ? 'ok' : 'err');
   names.forEach(n => libSelected.delete(n)); libKey = ''; refresh();
 }
 async function requeueOutputs(names) {
   if (!names.length) return;
   if (names.length > 1 && !confirm(`${names.length} dosya güncel modelle yeniden işlensin mi?\n\nYeni videolardan önce işlenir; eski metinler yenisi gelene kadar kütüphanede kalır.`)) return;
-  const r = await api('/api/outputs/requeue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names }) });
+  const r = await api('/api/outputs/requeue', JSONPOST({ names }));
   toast(r.message || (r.ok ? 'Sıraya eklendi' : 'Hata'), r.ok ? 'ok' : 'err');
   names.forEach(n => libSelected.delete(n)); libKey = ''; refresh();
 }
 $('#libRequeueSel').addEventListener('click', () => requeueOutputs([...libSelected]));
 $('#libAll').addEventListener('change', e => {
   lastShown.forEach(o => e.target.checked ? libSelected.add(o.name) : libSelected.delete(o.name)); libKey = ''; renderLibrary();
+});
+/* ---------- Toplu indirme ---------- */
+const FMTS = [['txt', 'TXT metin'], ['pdf', 'PDF'], ['epub', 'EPUB e-kitap'], ['srt', 'SRT altyazı']];
+function renderDlMenu() {
+  if (!S || !libSelected.size) return;
+  const outs = (S.outputs || []).filter(o => libSelected.has(o.name));
+  let html;
+  if (outs.length === 1) {
+    // Tek dosya: doğrudan dosya olarak iner
+    const o = outs[0];
+    html = FMTS.filter(([f]) => f === 'txt' || o['has_' + f]).map(([f, l]) => `<a href="${fileUrl(o[f])}" download>${ICON.dl}${l}</a>`).join('');
+  } else {
+    const has = f => outs.some(o => f === 'txt' || o['has_' + f]);
+    html = `<button data-fmts="txt,pdf,epub,srt">${ICON.dl}Tüm formatlar (ZIP klasör)</button><hr>` +
+      FMTS.filter(([f]) => has(f)).map(([f, l]) => `<button data-fmts="${f}">${ICON.dl}Sadece ${l} (ZIP)</button>`).join('');
+  }
+  const key = html; if ($('#dlPop').dataset.key === key) return;
+  $('#dlPop').dataset.key = key; $('#dlPop').innerHTML = html;
+}
+$('#dlBtn').addEventListener('click', e => {
+  e.stopPropagation(); const m = $('#dlMenu'); const was = m.classList.contains('open');
+  document.querySelectorAll('.menu.open').forEach(x => x.classList.remove('open'));
+  if (!was) { renderDlMenu(); m.classList.toggle('up', e.currentTarget.getBoundingClientRect().bottom > innerHeight - 250); m.classList.add('open'); }
+});
+$('#dlPop').addEventListener('click', e => {
+  const b = e.target.closest('[data-fmts]'); $('#dlMenu').classList.remove('open'); if (!b) return;
+  const f = $('#dlForm'); f.names.value = JSON.stringify([...libSelected]); f.formats.value = b.dataset.fmts; f.submit();
+  toast(`${libSelected.size} dosya ZIP olarak hazırlanıyor, indirme birazdan başlar…`, 'ok');
+});
+$('#selAllBtn').addEventListener('click', () => {
+  const all = lastShown.length > 0 && lastShown.every(o => libSelected.has(o.name));
+  lastShown.forEach(o => all ? libSelected.delete(o.name) : libSelected.add(o.name)); libKey = ''; renderLibrary();
 });
 $('#libSelNone').addEventListener('click', () => { libSelected.clear(); libKey = ''; renderLibrary(); });
 $('#libDelSel').addEventListener('click', () => deleteOutputs([...libSelected], `${libSelected.size} dosya silinsin mi? (TXT, PDF, EPUB, SRT birlikte silinir; videolar tekrar işlenmez.)`));
@@ -697,7 +1010,7 @@ document.addEventListener('click', async e => {
   toast(r.message || 'Tamam', r.ok ? 'ok' : 'err'); refresh();
 });
 
-/* ---------- Corrections ---------- */
+/* ---------- Kelime ayarları ---------- */
 $('#dictBtn').addEventListener('click', async () => {
   const areas = [$('#dictText'), $('#hotText')];
   const btns = [$('#dictSave'), $('#dictSaveApply')];
@@ -712,14 +1025,12 @@ $('#dictBtn').addEventListener('click', async () => {
   btns.forEach(b => b.disabled = false);
   if (!r.ok || !h.ok) { btns.forEach(b => b.disabled = true); $('#dictHint').textContent = 'Sunucudan okunamadı, kapatıp tekrar açın'; return; }
   $('#dictText').focus();
-  $('#dictHint').textContent = r.ok ? `${r.rules ?? 0} kural` : 'Okunamadı';
+  $('#dictHint').textContent = `${r.rules ?? 0} kural`;
 });
 async function saveDict(applyAll) {
-  const h = await api('/api/hotwords', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content: $('#hotText').value }) });
+  const h = await api('/api/hotwords', JSONPOST({ content: $('#hotText').value }));
   if (!h.ok) { toast(h.message || 'Özel kelimeler kaydedilemedi', 'err'); return; }
-  const r = await api('/api/corrections', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content: $('#dictText').value }) });
+  const r = await api('/api/corrections', JSONPOST({ content: $('#dictText').value }));
   if (!r.ok) { toast(r.message || 'Kaydedilemedi', 'err'); return; }
   toast(`Kaydedildi (sözlükte ${r.rules} kural)`, 'ok');
   $('#dictModal').classList.remove('open');
@@ -732,8 +1043,118 @@ async function fixAll(ask = true) {
   if (ask && !confirm('Düzeltme sözlüğü ve temizlik tüm dosyalara uygulansın mı? (Videolar tekrar işlenmez.)')) return;
   const r = await api('/api/fix-all', { method: 'POST' });
   toast(r.message || (r.ok ? 'Başladı' : 'Hata'), r.ok ? 'ok' : 'err');
+  refresh();
 }
 $('#fixAllBtn').addEventListener('click', () => fixAll(true));
+
+/* ---------- Şüpheli kelimeler ---------- */
+let SUS = null, susSel = new Set(), susPoll = null, susDrawnAt = null;
+function updateSusBadge() {
+  const n = SUS && SUS.scanned_at ? SUS.results.length : null;
+  $('#ovSus').textContent = n === null ? '–' : n;
+  $('#ovSusL').textContent = n === null ? 'Şüpheli kelime · taranmadı' : 'Şüpheli kelime';
+  $('#ovSusC').className = 'ov ' + (n === null ? '' : n ? 'warn' : 'ok');
+  $('#susBadge').classList.toggle('hidden', !n); $('#susBadge').textContent = n || '';
+}
+async function loadSuspects(scanIfNever = false) {
+  const r = await api('/api/suspects');
+  if (!r.ok) return;
+  SUS = r;
+  if (scanIfNever && !r.scanned_at && !r.running) { await api('/api/suspects/scan', { method: 'POST' }); SUS.running = true; }
+  updateSusBadge();
+  if ($('#susModal').classList.contains('open')) renderSuspects();
+  clearTimeout(susPoll);
+  if (SUS.running) susPoll = setTimeout(() => loadSuspects(), 1500);
+}
+function renderSuspects() {
+  const st = $('#susStatus');
+  $('#susScan').disabled = !!SUS?.running;
+  if (!SUS || SUS.running) {
+    st.innerHTML = `<div class="banner info"><div class="grow">Metinler taranıyor… %${SUS ? SUS.progress : 0}<div class="bar mini"><i style="width:${SUS ? SUS.progress : 0}%"></i></div></div></div>`;
+    $('#susList').innerHTML = ''; $('#susBulk').classList.add('hidden'); return;
+  }
+  if (SUS.error) { st.innerHTML = `<div class="banner warn">Tarama başarısız: ${esc(SUS.error)}</div>`; return; }
+  const res = SUS.results;
+  const keys = new Set(res.map(r => r.wrong)); for (const k of [...susSel]) if (!keys.has(k)) susSel.delete(k);
+  st.innerHTML = `<p class="qsum" style="margin:0 0 10px">${SUS.files} dosya · ${Number(SUS.words).toLocaleString('tr-TR')} kelime tarandı · son tarama ${fmtDate(SUS.scanned_at)}</p>`;
+  $('#susBulk').classList.toggle('hidden', !res.length);
+  updateSusSel();
+  if (!res.length) {
+    $('#susList').innerHTML = `<div class="empty"><div class="ic" style="background:var(--ok-soft);color:var(--ok)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 6L9 17l-5-5"/></svg></div>Şüpheli kelime bulunamadı. Özel isim listesine terim ekledikçe tarama daha çok hata yakalar.</div>`;
+    return;
+  }
+  if (susDrawnAt === SUS.scanned_at + ':' + res.length) return;  // yazılan önerileri silmemek için
+  susDrawnAt = SUS.scanned_at + ':' + res.length;
+  $('#susList').innerHTML = res.map(r => `
+    <div class="sus" data-w="${esc(r.wrong)}">
+      <input type="checkbox" class="cb" ${susSel.has(r.wrong) ? 'checked' : ''}>
+      <div class="w">${esc(r.wrong)}${r.star ? '…' : ''}<span class="why">${esc(r.reason)}</span><small>${r.count} kez · doğrusu ${r.right_count} kez</small></div>
+      <div class="r"><span class="muted">→</span><input type="text" value="${esc(r.right)}" spellcheck="false">
+        <label class="star" title="Ekli halleri de düzelt (pomodora → pomodoro, pomodorayı → pomodoroyu)"><input type="checkbox" class="cb" data-star ${r.star ? 'checked' : ''}>ekleriyle</label></div>
+      <div class="ex">${(r.examples || []).map(x => `<div>${esc(x.before)}<mark>${esc(x.word)}</mark>${esc(x.after)}</div><a data-open="${esc(x.file)}" data-word="${esc(x.word)}">${ICON.file.replace('<svg', '<svg style="width:12px;height:12px;vertical-align:-2px"')} ${esc(x.file.replace(/\.txt$/, ''))}</a>`).join('')}</div>
+      <div class="acts"><button class="btn sm primary" data-add title="Sözlüğe ekle">Ekle</button><button class="btn sm ghost" data-ign title="Bu kelime doğru, bir daha gösterme">Yoksay</button></div>
+    </div>`).join('');
+}
+function updateSusSel() {
+  const n = susSel.size, total = SUS?.results?.length || 0;
+  $('#susSel').textContent = n ? `${n} seçili` : '';
+  $('#susAll').checked = total > 0 && n === total;
+  $('#susAddSel').disabled = $('#susIgnoreSel').disabled = !n;
+}
+function susRule(row) {
+  return { wrong: row.dataset.w, right: row.querySelector('input[type=text]').value.trim(), star: row.querySelector('[data-star]').checked };
+}
+function dropSusRows(words) {
+  const set = new Set(words);
+  SUS.results = SUS.results.filter(r => !set.has(r.wrong));
+  words.forEach(w => { susSel.delete(w); document.querySelector(`.sus[data-w="${CSS.escape(w)}"]`)?.remove(); });
+  susDrawnAt = SUS.scanned_at + ':' + SUS.results.length;
+  updateSusSel(); updateSusBadge();
+  if (!SUS.results.length) { susDrawnAt = null; renderSuspects(); }
+}
+async function addRules(rules, apply) {
+  const bad = rules.find(r => !r.right);
+  if (bad) { toast(`"${bad.wrong}" için doğru yazılışı girin`, 'err'); return false; }
+  const r = await api('/api/corrections/add', JSONPOST({ rules, apply }));
+  toast(r.message || (r.ok ? 'Eklendi' : 'Hata'), r.ok ? 'ok' : 'err');
+  if (r.ok) { dropSusRows(rules.map(x => x.wrong)); refresh(); }
+  return r.ok;
+}
+async function ignoreWords(words) {
+  const r = await api('/api/suspects/ignore', JSONPOST({ words }));
+  toast(r.message || (r.ok ? 'Yoksayıldı' : 'Hata'), r.ok ? 'ok' : 'err');
+  if (r.ok) dropSusRows(words);
+}
+$('#susBtn').addEventListener('click', async () => {
+  $('#susModal').classList.add('open'); susDrawnAt = null;
+  renderSuspects();
+  await loadSuspects(true);
+  renderSuspects();
+});
+$('#susScan').addEventListener('click', async () => {
+  const r = await api('/api/suspects/scan', { method: 'POST' });
+  if (!r.ok) return toast(r.message || 'Hata', 'err');
+  SUS = { ...(SUS || {}), running: true, progress: 0 }; susDrawnAt = null; renderSuspects(); loadSuspects();
+});
+$('#susList').addEventListener('click', async e => {
+  const row = e.target.closest('.sus'); if (!row) return;
+  const open = e.target.closest('[data-open]');
+  if (open) { const f = open.dataset.open; return openReader(f, f.split('/').pop().replace(/\.txt$/, ''), open.dataset.word); }
+  if (e.target.closest('[data-add]')) { const b = e.target.closest('[data-add]'); b.disabled = true; if (!(await addRules([susRule(row)], false))) b.disabled = false; return; }
+  if (e.target.closest('[data-ign]')) return ignoreWords([row.dataset.w]);
+  if (e.target.classList.contains('cb') && !e.target.hasAttribute('data-star')) { e.target.checked ? susSel.add(row.dataset.w) : susSel.delete(row.dataset.w); updateSusSel(); }
+});
+$('#susAll').addEventListener('change', e => {
+  susSel.clear(); document.querySelectorAll('.sus').forEach(row => { const c = row.querySelector('.cb'); c.checked = e.target.checked; if (e.target.checked) susSel.add(row.dataset.w); });
+  updateSusSel();
+});
+$('#susAddSel').addEventListener('click', async () => {
+  const rows = [...document.querySelectorAll('.sus')].filter(r => susSel.has(r.dataset.w));
+  if (!confirm(`${rows.length} düzeltme sözlüğe eklenecek ve tüm dosyalara uygulanacak. Devam edilsin mi?`)) return;
+  addRules(rows.map(susRule), true);
+});
+$('#susIgnoreSel').addEventListener('click', () => ignoreWords([...susSel]));
+loadSuspects(true);
 </script>
 </body>
 </html>

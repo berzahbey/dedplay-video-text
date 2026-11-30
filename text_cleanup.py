@@ -89,7 +89,7 @@ class Corrections:
                 continue
             tail = r"(\w*)" if prefix else r"(?!\w)"
             pattern = re.compile(r"(?<!\w)" + re.escape(wrong) + tail, re.IGNORECASE)
-            rules.append((pattern, right, prefix))
+            rules.append((pattern, right, prefix, _tr_lower(wrong)))
         self._rules, self._mtime = rules, mtime
         logger.info(f"[DÜZELTME] {len(rules)} kural yüklendi: {self.path}")
 
@@ -98,7 +98,7 @@ class Corrections:
             self._load()
             rules = list(self._rules)
 
-        for pattern, right, prefix in rules:
+        for pattern, right, prefix, _ in rules:
             def repl(m, right=right, prefix=prefix):
                 found = m.group(0)
                 out = right
@@ -107,6 +107,30 @@ class Corrections:
                 return out + (m.group(1) if prefix else "")
             text = pattern.sub(repl, text)
         return text
+
+    def wrong_words(self) -> set:
+        """Sözlükte zaten düzeltilen kelimeler (küçük harfle)."""
+        with self._lock:
+            self._load()
+            return {r[3] for r in self._rules}
+
+    def add_rules(self, rules) -> int:
+        """[(yanlış, doğru, ekli_mi)] kurallarını dosyanın sonuna ekler; zaten olanları atlar."""
+        have = self.wrong_words()
+        lines = []
+        for wrong, right, star in rules:
+            wrong, right = (wrong or "").strip(), (right or "").strip()
+            if not wrong or not right or _tr_lower(wrong) in have or "=>" in wrong + right or "\n" in wrong + right:
+                continue
+            have.add(_tr_lower(wrong))
+            lines.append(f"{wrong}* => {right}*" if star else f"{wrong} => {right}")
+        if lines:
+            with self._lock:
+                old = self.path.read_text(encoding="utf-8") if self.path.exists() else ""
+                sep = "" if not old or old.endswith("\n") else "\n"
+                self.path.write_text(old + sep + "\n".join(lines) + "\n", encoding="utf-8")
+                self._mtime = None
+        return len(lines)
 
     def rule_count(self) -> int:
         with self._lock:

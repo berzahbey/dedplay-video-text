@@ -15,6 +15,7 @@ from config import config
 from epub_generator import EPUBGenerator
 from pdf_generator import generate_pdf
 from text_cleanup import Corrections, clean_segments, clean_text, is_hallucination
+from word_check import SuspectScanner
 
 # Config (tüm ayarlar artık ortam değişkenlerinden / config.py'den gelir)
 METUBE_DIR = config.metube_dir
@@ -45,6 +46,7 @@ HOTWORDS_FILE = Path(os.getenv("HOTWORDS_FILE", str(MODELS_DIR / "ozel_kelimeler
 META_FILE = Path(os.getenv("META_FILE", str(MODELS_DIR / "output_meta.json")))
 REQUEUE_FILE = Path(os.getenv("REQUEUE_FILE", str(MODELS_DIR / "requeue_files.txt")))
 SKIPPED_FILE = Path(os.getenv("SKIPPED_FILE", str(MODELS_DIR / "skipped_files.txt")))
+IGNORE_WORDS_FILE = Path(os.getenv("IGNORE_WORDS_FILE", str(MODELS_DIR / "yoksay_kelimeler.txt")))
 # Whisper döngü (aynı cümleyi tekrar tekrar yazma) önleme ayarları
 CONDITION_ON_PREVIOUS = os.getenv("CONDITION_ON_PREVIOUS_TEXT", "false").lower() == "true"
 REPETITION_PENALTY = float(os.getenv("REPETITION_PENALTY", "1.0"))
@@ -89,6 +91,7 @@ state = {
     "skipped_count": 0,
     "heartbeat": None,     # işçi en son ne zaman ilerleme bildirdi (donma tespiti için)
     "docs_status": "",     # arka planda eksik EPUB/PDF üretimi (ana kuyruğu bloklamaz)
+    "fix_progress": None,  # toplu düzeltme: {"done": n, "total": m, "changed": k}
 }
 # state_key -> {"count": int, "mtime": float, "error": str, "name": str}
 FAILURES_FILE = Path(os.getenv("FAILURES_FILE", str(MODELS_DIR / "failures.json")))
@@ -1158,21 +1161,79 @@ fix_all_lock = threading.Lock()
 def _fix_all_worker():
     with fix_all_lock:
         count = 0
-        for txt in sorted(OUTPUT_DIR.rglob("*.txt")):
-            try:
-                if any(fix_output(txt).values()):
-                    count += 1
-            except Exception as e:
-                logger.error(f"Fix failed for {txt}: {e}")
+        txts = sorted(OUTPUT_DIR.rglob("*.txt"))
+        try:
+            for i, txt in enumerate(txts):
+                with status_lock:
+                    state["fix_progress"] = {"done": i, "total": len(txts), "changed": count}
+                try:
+                    if any(fix_output(txt).values()):
+                        count += 1
+                except Exception as e:
+                    logger.error(f"Fix failed for {txt}: {e}")
+        finally:
+            with status_lock:
+                state["fix_progress"] = {"done": len(txts), "total": len(txts), "changed": count, "finished": time.time()}
+            invalidate_outputs_cache()
         logger.info(f"[DÜZELTME] Toplu düzeltme bitti, {count} dosya değişti.")
+
+
+def start_fix_all() -> bool:
+    if fix_all_lock.locked():
+        return False
+    threading.Thread(target=_fix_all_worker, daemon=True).start()
+    return True
 
 
 @app.route("/api/fix-all", methods=["POST"])
 def api_fix_all():
-    if fix_all_lock.locked():
+    if not start_fix_all():
         return jsonify({"success": False, "message": "Toplu düzeltme zaten çalışıyor."}), 409
-    threading.Thread(target=_fix_all_worker, daemon=True).start()
     return jsonify({"success": True, "message": "Toplu düzeltme başladı (arka planda)."})
+
+
+# ---------------------------------------------------------------------------
+# Şüpheli kelimeler
+# ---------------------------------------------------------------------------
+
+suspects = SuspectScanner(OUTPUT_DIR, load_hotwords, corrections, IGNORE_WORDS_FILE)
+
+
+@app.route("/api/suspects", methods=["GET"])
+def api_suspects():
+    return jsonify(suspects.snapshot())
+
+
+@app.route("/api/suspects/scan", methods=["POST"])
+def api_suspects_scan():
+    started = suspects.start()
+    return jsonify({"success": True, "message": "Tarama başladı." if started else "Tarama zaten sürüyor."})
+
+
+@app.route("/api/suspects/ignore", methods=["POST"])
+def api_suspects_ignore():
+    words = (request.get_json(silent=True) or {}).get("words")
+    if not isinstance(words, list) or not all(isinstance(w, str) for w in words):
+        return jsonify({"message": "Geçersiz istek."}), 400
+    n = suspects.add_ignored(words)
+    return jsonify({"success": True, "message": f"{n} kelime yoksayıldı."})
+
+
+@app.route("/api/corrections/add", methods=["POST"])
+def api_corrections_add():
+    data = request.get_json(silent=True) or {}
+    rules = data.get("rules")
+    if not isinstance(rules, list) or len(rules) > 2000:
+        return jsonify({"message": "Geçersiz istek."}), 400
+    try:
+        parsed = [(str(r.get("wrong", "")), str(r.get("right", "")), bool(r.get("star"))) for r in rules if isinstance(r, dict)]
+        n = corrections.add_rules(parsed)
+    except OSError as e:
+        return jsonify({"message": f"Kaydedilemedi: {e}"}), 500
+    msg = f"Sözlüğe {n} kural eklendi."
+    if n and data.get("apply"):
+        msg += " Tüm dosyalara uygulanıyor…" if start_fix_all() else " (Toplu düzeltme zaten sürüyor.)"
+    return jsonify({"success": True, "message": msg, "added": n, "rules": corrections.rule_count()})
 
 
 def _source_path_for_key(key: str):
@@ -1333,6 +1394,59 @@ def api_outputs_delete():
             pass
     logger.info(f"[SİLİNDİ] {count} çıktı")
     return jsonify({"success": True, "message": f"{count} dosya silindi."})
+
+
+@app.route("/api/outputs/download", methods=["POST"])
+def api_outputs_download():
+    """Seçilen çıktıları tek ZIP (klasör) olarak indirir. Form ile gönderilir: names (JSON liste), formats (virgüllü)."""
+    import tempfile
+    import zipfile
+    try:
+        names = json.loads(request.form.get("names") or "[]")
+    except ValueError:
+        names = []
+    fmts = [f for f in (request.form.get("formats") or "txt,pdf,epub,srt").split(",") if f in ("txt", "pdf", "epub", "srt")]
+    if not isinstance(names, list) or not names or not fmts:
+        return jsonify({"message": "İndirilecek dosya seçilmedi."}), 400
+    root = OUTPUT_DIR.resolve()
+    files = []
+    for name in names:
+        txt_path = resolve_output_txt(name) if isinstance(name, str) else None
+        if txt_path is None:
+            continue
+        for fmt in fmts:
+            p = txt_path.with_suffix(f".{fmt}")
+            if p.is_file():
+                files.append((p, p.relative_to(root).as_posix()))
+    if not files:
+        return jsonify({"message": "Seçilen formatta dosya yok."}), 404
+    stamp = time.strftime("%Y-%m-%d_%H%M")
+    folder = f"Dedplay-Video-Text_{stamp}"
+    tmp = tempfile.NamedTemporaryFile(prefix="indir_", suffix=".zip", dir=str(TEMP_DIR), delete=False)
+    tmp.close()
+    try:
+        with zipfile.ZipFile(tmp.name, "w", allowZip64=True) as zf:
+            for p, arc in files:
+                # metinler sıkıştırılır; PDF/EPUB zaten sıkıştırılmış, olduğu gibi eklenir (hızlı)
+                ctype = zipfile.ZIP_DEFLATED if p.suffix in (".txt", ".srt") else zipfile.ZIP_STORED
+                zf.write(p, f"{folder}/{arc}", compress_type=ctype)
+    except Exception as e:
+        Path(tmp.name).unlink(missing_ok=True)
+        logger.error(f"ZIP oluşturulamadı: {e}")
+        return jsonify({"message": f"ZIP oluşturulamadı: {e}"}), 500
+
+    def stream(path=tmp.name):
+        try:
+            with open(path, "rb") as f:
+                while chunk := f.read(1024 * 1024):
+                    yield chunk
+        finally:
+            Path(path).unlink(missing_ok=True)
+
+    size = Path(tmp.name).stat().st_size
+    logger.info(f"[İNDİR] {len(names)} çıktı, {len(files)} dosya, {size // 1024} KB")
+    return Response(stream(), mimetype="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{folder}.zip"', "Content-Length": str(size)})
 
 
 @app.route("/api/health")
