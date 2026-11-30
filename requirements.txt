@@ -3,3 +3,4 @@ flask>=2.3.0
 ebooklib>=0.18
 python-dotenv>=1.0.0
 reportlab>=4.0
+zeyrek>=0.1.3
