@@ -9,6 +9,9 @@ doğru yazılış önerisiyle listeler. Sözlük gerektirmez; kütüphanenin ken
    1 harf farklıysa (ör. "inşalah" 1 kez, "inşallah" 40 kez) -> düzeltme önerilir.
    Türkçe eklerden kaynaklanan doğal farklar (geldim/geldin, evde/evden) elenir.
 
+Türkçe sözlük süzgeci (zeyrek): Türkçede gerçekten var olan kelimeler ("hadesten", "kitabı")
+listeye hiç girmez; yalnızca hiçbir Türkçe kelimeye karşılık gelmeyen yazımlar önerilir.
+
 Sonuçlar kullanıcıya öneri olarak gösterilir; hiçbir dosya otomatik değiştirilmez.
 """
 import logging
@@ -30,6 +33,9 @@ COMMON_MIN = 5        # önerilen doğru kelime en az bu kadar geçmeli
 COMMON_RATIO = 4      # ve şüpheli kelimeden en az bu kat sık geçmeli
 MIN_LEN = 4
 MAX_RESULTS = 400
+SIMILAR_MIN_LEN = 5  # 'benzer kelime' önerisi için en kısa kelime (kısa kelimelerde isabet düşük)
+HOT_PREFIX_MIN = 6   # bundan kısa özel isimler yalnızca tam kelime olarak eşleşir
+HOT_SUFFIX_MAX = 8   # isme eklenen ek en fazla bu kadar harf olabilir
 
 
 def _dist(a: str, b: str, limit: int = 2) -> int:
@@ -60,6 +66,33 @@ def _first_diff(a: str, b: str) -> int:
         if x != y:
             return i
     return min(len(a), len(b))
+
+
+class _TurkishLexicon:
+    """zeyrek ile 'bu Türkçe bir kelime mi?' kontrolü. Yalnızca tarama sırasında yüklenir (~100 MB),
+    sonra bellekten atılır. Kütüphane yoksa süzgeç devre dışı kalır, tarama yine çalışır."""
+
+    def __init__(self):
+        self._an = None
+        self.available = False
+        try:
+            logging.getLogger("zeyrek").setLevel(logging.ERROR)
+            import zeyrek
+            self._an = zeyrek.MorphAnalyzer()
+            self.available = True
+        except Exception as e:
+            logger.warning(f"[ŞÜPHELİ] Türkçe sözlük yüklenemedi, süzgeç kapalı: {e}")
+        self._cache = {}
+
+    def is_word(self, w: str) -> bool:
+        if not self.available:
+            return False
+        if w not in self._cache:
+            try:
+                self._cache[w] = any(p.pos != "Unk" for p in self._an.analyze_word(w))
+            except Exception:
+                self._cache[w] = False
+        return self._cache[w]
 
 
 def _deletes(w: str):
@@ -141,6 +174,7 @@ class SuspectScanner:
     def _scan(self):
         files = sorted(p for p in self.output_dir.rglob("*.txt") if p.is_file())
         counts = Counter()
+        lower_seen = set()  # en az bir kez küçük harfle yazılmış kelimeler (gerisi özel isim olabilir)
         doc_freq = Counter()
         texts = {}
         for i, p in enumerate(files):
@@ -148,7 +182,9 @@ class SuspectScanner:
                 text = p.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            words = [_tr_lower(w) for w in _WORD_RE.findall(text)]
+            raw = _WORD_RE.findall(text)
+            lower_seen.update(_tr_lower(w) for w in raw if w[:1].islower())
+            words = [_tr_lower(w) for w in raw]
             counts.update(words)
             doc_freq.update(set(words))
             texts[p] = text
@@ -157,33 +193,53 @@ class SuspectScanner:
 
         skip = self.ignored() | self.corrections.wrong_words()
         found = {}  # wrong -> öneri
+        lex = _TurkishLexicon()
 
         # 1) Özel isimler / terimler
         hot_display = {}
         for part in re.split(r"[,\n]", self.hotwords_fn() or ""):
             for w in part.split():
                 w = w.strip("\"'“”‘’().;:!?").split("'")[0].split("’")[0]
-                if len(w) >= MIN_LEN:
+                # Yalnızca özel isimler (büyük harfle başlayan); "sahih", "tefsir" gibi terimler
+                # Whisper'a ipucu olarak gider ama burada "salih" gibi gerçek kelimeleri yanlış yakalar.
+                if len(w) >= MIN_LEN and w[:1].isupper():
                     hot_display.setdefault(_tr_lower(w), w)
         if hot_display:
             by_first = defaultdict(list)
             for w in counts:
                 by_first[w[:1]].append(w)
             for h, disp in hot_display.items():
-                stems = Counter()
+                stems = defaultdict(list)
+                # Kısa isimler ("Tema", "Enis") ve kısaltmalar ("DEHB") yalnızca tam kelime olarak eşleşir;
+                # yoksa "tamam", "doktor" gibi her kelimenin başı bir isme benzetilir.
+                exact_only = len(h) < HOT_PREFIX_MIN or disp.isupper()
+                lens = (len(h),) if exact_only else ((len(h) - 1, len(h), len(h) + 1) if len(h) >= 8 else (len(h), len(h) + 1))
                 for w in by_first.get(h[:1], ()):
                     if w.startswith(h):
                         continue
-                    for L in (len(h) - 1, len(h), len(h) + 1):
+                    for L in lens:
                         p = w[:L]
+                        if exact_only and p != w:
+                            continue
+                        if len(w) - len(p) > HOT_SUFFIX_MAX:
+                            continue
                         if len(p) >= MIN_LEN and p != h and _dist(p, h, 1) == 1 and not h.startswith(p):
-                            stems[p] += counts[w]
+                            stems[p].append(w)
                             break
-                for p, c in stems.items():
+                for p, forms in stems.items():
                     if p in skip or p in hot_display:
                         continue
-                    found[p] = {"wrong": p, "right": disp, "star": True, "count": c,
-                                "right_count": counts.get(h, 0), "reason": "özel isim"}
+                    bad = [w for w in forms if not lex.is_word(w)]
+                    if not bad:
+                        continue  # hepsi gerçek Türkçe kelime ("hadesten", "hadesi")
+                    if len(bad) == len(forms) and not exact_only:
+                        found[p] = {"wrong": p, "right": disp, "star": True, "count": sum(counts[w] for w in forms),
+                                    "right_count": counts.get(h, 0), "reason": "özel isim"}
+                    else:  # karışık: yalnızca Türkçe olmayan halleri tek tek öner
+                        for w in bad:
+                            if w not in skip:
+                                found[w] = {"wrong": w, "right": disp + w[len(p):], "star": False, "count": counts[w],
+                                            "right_count": counts.get(h, 0), "reason": "özel isim"}
 
         # 2) Nadir kelime ~ sık kelime
         common = {w: c for w, c in counts.items() if c >= COMMON_MIN and len(w) >= MIN_LEN - 1}
@@ -192,8 +248,10 @@ class SuspectScanner:
             for d in set(_deletes(w)):
                 index[d].append(w)
         for w, c in counts.items():
-            if c > RARE_MAX or len(w) < MIN_LEN or w in skip or w in found or w in common:
+            if c > RARE_MAX or len(w) < SIMILAR_MIN_LEN or w in skip or w in found or w in common:
                 continue
+            if w not in lower_seen:
+                continue  # hep büyük harfle yazılmış: muhtemelen özel isim ("Luna", "Bible")
             best = None
             for d in set(_deletes(w)):
                 for cand in index.get(d, ()):
@@ -203,10 +261,11 @@ class SuspectScanner:
                         continue
                     if best is None or common[cand] > common[best]:
                         best = cand
-            if best:
+            if best and not lex.is_word(w):  # Türkçede var olan kelimeler yazım hatası sayılmaz
                 found[w] = {"wrong": w, "right": best, "star": False, "count": c,
                             "right_count": common[best], "reason": "benzer kelime"}
-        self._set(progress=85)
+        self._set(progress=85, lexicon=lex.available)
+        del lex  # ~100 MB sözlüğü bellekten bırak
 
         # Bağlam (örnek cümle) ve dosya adları
         results = sorted(found.values(), key=lambda r: (r["reason"] != "özel isim", -r["right_count"], r["wrong"]))

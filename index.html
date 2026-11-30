@@ -1077,7 +1077,8 @@ function renderSuspects() {
   if (SUS.error) { st.innerHTML = `<div class="banner warn">Tarama başarısız: ${esc(SUS.error)}</div>`; return; }
   const res = SUS.results;
   const keys = new Set(res.map(r => r.wrong)); for (const k of [...susSel]) if (!keys.has(k)) susSel.delete(k);
-  st.innerHTML = `<p class="qsum" style="margin:0 0 10px">${SUS.files} dosya · ${Number(SUS.words).toLocaleString('tr-TR')} kelime tarandı · son tarama ${fmtDate(SUS.scanned_at)}</p>`;
+  st.innerHTML = (SUS.lexicon === false ? `<div class="banner warn">Türkçe sözlük yüklenemedi; liste doğru kelimeler de içerebilir.</div>` : '') +
+    `<p class="qsum" style="margin:0 0 10px">${SUS.files} dosya · ${Number(SUS.words).toLocaleString('tr-TR')} kelime tarandı · son tarama ${fmtDate(SUS.scanned_at)}</p>`;
   $('#susBulk').classList.toggle('hidden', !res.length);
   updateSusSel();
   if (!res.length) {
